@@ -10,6 +10,7 @@ interface AgentStdinDispatcherInput {
   agentManager: AgentManager | undefined
   getLaunchConfig: (workspaceId: string, agentId: string) => AgentLaunchConfigInput | undefined
   getWorkspaceId: (agentId: string) => string | undefined
+  onStdinWritten?: (workspaceId: string, agentId: string) => void
   registry: LiveRunRegistry
   syncRun: (run: LiveAgentRun) => LiveAgentRun
 }
@@ -78,6 +79,7 @@ export const createAgentStdinDispatcher = ({
   agentManager,
   getLaunchConfig,
   getWorkspaceId,
+  onStdinWritten,
   registry,
   syncRun,
 }: AgentStdinDispatcherInput) => {
@@ -102,19 +104,25 @@ export const createAgentStdinDispatcher = ({
       return
     }
 
+    if (!agentManager) return
+
     try {
       const config = getLaunchConfig(workspaceId, agentId)
-      if (agentManager && config) {
+      if (config) {
         createPostStartInputWriter(agentManager, config.interactiveCommand ?? config.command)(
           run.runId,
           text
         )
       } else {
-        agentManager?.writeInput(run.runId, text)
+        agentManager.writeInput(run.runId, text)
       }
     } catch (error) {
       throw new PtyInactiveError(error instanceof Error ? error.message : String(error))
     }
+
+    // Only reached once a real write went through — a missing active run or
+    // missing agent manager never counts as activity.
+    onStdinWritten?.(workspaceId, agentId)
   }
 
   return {

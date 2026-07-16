@@ -1,5 +1,7 @@
 import type { Database } from 'better-sqlite3'
 
+import type { ActivitySignal } from './agent-activity-classifier.js'
+
 export interface MessageLogRecord {
   artifacts?: string[]
   createdAt: number
@@ -177,8 +179,32 @@ export const createMessageLogStore = (db: Database) => {
       .filter((message): message is RecoveryMessage => message !== null)
   }
 
+  const getLastStatusOrReportSignal = (
+    workspaceId: string,
+    workerId: string
+  ): ActivitySignal | null => {
+    const row = db
+      .prepare(
+        `SELECT type, created_at
+         FROM messages
+         WHERE workspace_id = ?
+           AND worker_id = ?
+           AND type IN ('status', 'report')
+         ORDER BY sequence DESC
+         LIMIT 1`
+      )
+      .get(workspaceId, workerId) as { type: 'status' | 'report'; created_at: number } | undefined
+
+    if (!row) return null
+    return {
+      atMs: row.created_at,
+      kind: row.type === 'status' ? 'team_status' : 'team_report',
+    }
+  }
+
   return {
     deleteMessage,
+    getLastStatusOrReportSignal,
     insertMessage,
     listMessageKinds,
     listMessagesForRecovery,

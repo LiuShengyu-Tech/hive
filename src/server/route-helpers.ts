@@ -62,6 +62,26 @@ export const route = (
   handler,
 })
 
+export const readBoundedInt = (
+  response: ServerResponse,
+  value: string | null,
+  name: string,
+  fallback: number,
+  max: number
+): number | null => {
+  if (value === null) return fallback
+  if (!/^(0|[1-9][0-9]*)$/.test(value)) {
+    sendJson(response, 400, { error: `${name} must be a non-negative integer` })
+    return null
+  }
+  const parsed = Number(value)
+  if (!Number.isSafeInteger(parsed) || parsed > max) {
+    sendJson(response, 400, { error: `${name} must be between 0 and ${max}` })
+    return null
+  }
+  return parsed
+}
+
 export const matchPath = (pattern: string, pathname: string) => {
   const patternParts = pattern.split('/').filter(Boolean)
   const pathParts = pathname.split('/').filter(Boolean)

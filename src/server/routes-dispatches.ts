@@ -1,32 +1,12 @@
 import { serializeDispatchRecord } from './dispatch-ledger-serializer.js'
 import type { DispatchStatus } from './dispatch-ledger-store.js'
-import { getRequiredParam, route, sendJson } from './route-helpers.js'
+import { getRequiredParam, readBoundedInt, route, sendJson } from './route-helpers.js'
 import type { RouteDefinition } from './route-types.js'
 import { requireUiTokenFromRequest } from './ui-auth-helpers.js'
 
 const DISPATCH_STATUSES = new Set<DispatchStatus>(['queued', 'submitted', 'reported', 'cancelled'])
 const MAX_DISPATCH_LIMIT = 100
 const MAX_DISPATCH_OFFSET = 100_000
-
-const readBoundedInt = (
-  response: Parameters<typeof sendJson>[0],
-  value: string | null,
-  name: string,
-  fallback: number,
-  max: number
-) => {
-  if (value === null) return fallback
-  if (!/^(0|[1-9][0-9]*)$/.test(value)) {
-    sendJson(response, 400, { error: `${name} must be a non-negative integer` })
-    return null
-  }
-  const parsed = Number(value)
-  if (!Number.isSafeInteger(parsed) || parsed > max) {
-    sendJson(response, 400, { error: `${name} must be between 0 and ${max}` })
-    return null
-  }
-  return parsed
-}
 
 const isDispatchStatus = (value: string): value is DispatchStatus =>
   DISPATCH_STATUSES.has(value as DispatchStatus)

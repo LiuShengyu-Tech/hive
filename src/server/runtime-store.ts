@@ -1,7 +1,9 @@
 import type { AgentSummary, TeamListItem, WorkspaceSummary } from '../shared/types.js'
+import type { ActivitySignal } from './agent-activity-classifier.js'
 import type { AgentManager } from './agent-manager.js'
 import type { AgentLaunchConfigInput, PersistedAgentRun } from './agent-run-store.js'
 import type { LiveAgentRun } from './agent-runtime-types.js'
+import type { ChatActivityRecord, ListChatActivityOptions } from './chat-activity-store.js'
 import type { DispatchRecord, ListDispatchesOptions } from './dispatch-ledger-store.js'
 import type { RecoveryMessage } from './message-log-store.js'
 import type { PtyOutputBus } from './pty-output-bus.js'
@@ -42,8 +44,10 @@ interface RuntimeStore {
   statusTask: (workspaceId: string, workerId: string, input?: StatusTaskInput) => ReportTaskResult
   cancelTask: (workspaceId: string, dispatchId: string, input: CancelTaskInput) => ReportTaskResult
   listDispatches: (workspaceId: string, options?: ListDispatchesOptions) => DispatchRecord[]
+  listChatActivity: (workspaceId: string, options?: ListChatActivityOptions) => ChatActivityRecord[]
   listWorkers: (workspaceId: string) => TeamListItem[]
   getLastPtyLineForAgent: (workspaceId: string, agentId: string) => string | null
+  getAgentActivitySignals: (workspaceId: string, agentId: string) => ActivitySignal[]
   getWorkspaceSnapshot: (workspaceId: string) => WorkspaceRecord
   getWorker: (workspaceId: string, workerId: string) => AgentSummary
   getAgent: (workspaceId: string, agentId: string) => AgentSummary
@@ -147,6 +151,7 @@ export const createRuntimeStore = (options: RuntimeStoreOptions = {}): RuntimeSt
       const activeRun = services.agentRuntime.getActiveRunByAgentId(workspaceId, workerId)
       if (activeRun) services.agentRuntime.stopAgentRun(activeRun.runId)
       services.agentRuntime.deleteAgentLaunchConfig(workspaceId, workerId)
+      services.agentActivityTracker.clear(workspaceId, workerId)
       runDataMutation(() => {
         services.dispatchLedgerStore.deleteWorkerDispatches(workspaceId, workerId)
         services.workspaceStore.deleteWorker(workspaceId, workerId)
@@ -159,9 +164,21 @@ export const createRuntimeStore = (options: RuntimeStoreOptions = {}): RuntimeSt
     reportTask: services.teamOps.reportTask,
     statusTask: services.teamOps.statusTask,
     listDispatches: services.dispatchLedgerStore.listWorkspaceDispatches,
+    listChatActivity: (workspaceId, options) =>
+      services.chatActivityStore.listActivity(workspaceId, options),
     listWorkers: (workspaceId) => services.workspaceStore.listWorkers(workspaceId),
     getLastPtyLineForAgent: (workspaceId, agentId) =>
       services.workerOutputTracker?.getLastPtyLine(workspaceId, agentId) ?? null,
+    getAgentActivitySignals: (workspaceId, agentId) => {
+      const trackerSignal = services.agentActivityTracker.getLastSignal(workspaceId, agentId)
+      const statusOrReportSignal = services.messageLogStore.getLastStatusOrReportSignal(
+        workspaceId,
+        agentId
+      )
+      return [trackerSignal, statusOrReportSignal].filter(
+        (signal): signal is ActivitySignal => signal !== null
+      )
+    },
     getWorkspaceSnapshot: (workspaceId) =>
       services.workspaceStore.getWorkspaceSnapshot(workspaceId),
     getWorker: (workspaceId, workerId) => services.workspaceStore.getWorker(workspaceId, workerId),

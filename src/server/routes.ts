@@ -8,6 +8,7 @@ import type {
   SendTaskBody,
   WorkerRole,
 } from './route-types.js'
+import { chatActivityRoutes } from './routes-chat-activity.js'
 import { dispatchRoutes } from './routes-dispatches.js'
 import { fsRoutes } from './routes-fs.js'
 import { marketplaceRoutes } from './routes-marketplace.js'
@@ -24,6 +25,7 @@ const routes: RouteDefinition[] = [
   ...workspaceRoutes,
   ...openWorkspaceRoutes,
   ...dispatchRoutes,
+  ...chatActivityRoutes,
   ...versionRoutes,
   ...uiRoutes,
   ...settingsRoutes,

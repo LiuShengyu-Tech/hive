@@ -24,7 +24,8 @@ export const createAgentRuntime = (
   getCommandPreset: (id: string) => CommandPresetRecord | undefined,
   onAgentExit: (workspaceId: string, agentId: string) => void,
   restartPolicy: RestartPolicy = createNoopRestartPolicy(),
-  getAgent?: (workspaceId: string, agentId: string) => AgentSummary | undefined
+  getAgent?: (workspaceId: string, agentId: string) => AgentSummary | undefined,
+  onStdinWritten?: (workspaceId: string, agentId: string) => void
 ): AgentRuntime => {
   const registry = createLiveRunRegistry()
   const launchCache = createAgentLaunchCache(agentRunStore)
@@ -45,6 +46,7 @@ export const createAgentRuntime = (
     getWorkspaceId: launchCache.getWorkspaceId,
     registry,
     syncRun,
+    ...(onStdinWritten ? { onStdinWritten } : {}),
   })
   const startLiveRun = createAgentRunStarter({
     agentManager,

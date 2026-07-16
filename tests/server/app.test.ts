@@ -213,6 +213,12 @@ describe('runtime http app', () => {
         pending_task_count: 1,
         last_pty_line: null,
         command_preset_id: null,
+        // No live run was ever started for this worker (only dispatchTask
+        // ran), so the additive activity layer reports offline.
+        activity_state: 'offline',
+        last_activity_at: null,
+        last_activity_kind: null,
+        activity_reason_code: 'pty_not_running',
       },
     ])
   })
@@ -301,6 +307,10 @@ describe('runtime http app', () => {
       pending_task_count: 0,
       last_pty_line: null,
       command_preset_id: null,
+      activity_state: 'offline',
+      last_activity_at: null,
+      last_activity_kind: null,
+      activity_reason_code: 'pty_not_running',
     })
     expect(store.listWorkers(workspace.id)).toEqual([
       {

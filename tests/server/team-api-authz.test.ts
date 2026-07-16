@@ -207,6 +207,12 @@ describe('team API authz (R1.4)', () => {
           pending_task_count: 0,
           role: 'coder',
           status: 'idle',
+          // Alice's worker run is live (started by setupHive) with no
+          // pending dispatch, so activity is "waiting", not offline.
+          activity_state: 'waiting',
+          last_activity_at: expect.any(Number),
+          last_activity_kind: 'run_started',
+          activity_reason_code: 'no_pending_task',
         },
       ])
     } finally {

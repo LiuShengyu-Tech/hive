@@ -17,6 +17,10 @@ const fromPayload = (payload: TeamListItemPayload): TeamListItem => ({
   pendingTaskCount: payload.pending_task_count,
   ...(payload.last_pty_line ? { lastPtyLine: payload.last_pty_line } : {}),
   ...(payload.command_preset_id ? { commandPresetId: payload.command_preset_id } : {}),
+  activityState: payload.activity_state,
+  lastActivityAt: payload.last_activity_at,
+  lastActivityKind: payload.last_activity_kind,
+  activityReasonCode: payload.activity_reason_code,
 })
 
 const readErrorMessage = async (response: Response, fallback: string): Promise<string> => {
@@ -652,4 +656,110 @@ export const openWorkspaceInEditor = async (
     }
   }
   throw new Error(await readErrorMessage(response, 'Failed to open workspace'))
+}
+
+export type ChatActivityDispatchState = 'queued' | 'submitted' | 'reported' | 'cancelled'
+
+/**
+ * Redacted chat/activity feed entries. Only `user_input` carries a `text`
+ * body — agent-to-agent send/report/status/cancel events are intentionally
+ * reduced to from/to/state/time so the console never renders internal
+ * dispatch or report bodies, role prompts, or PTY-injected text.
+ */
+export type ChatActivityEntry =
+  | {
+      kind: 'user_input'
+      id: string
+      createdAt: number
+      fromAgentId: string | null
+      text: string
+      toAgentId: string | null
+    }
+  | {
+      kind: 'agent_status'
+      id: string
+      createdAt: number
+      fromAgentId: string | null
+    }
+  | {
+      kind: 'dispatch'
+      id: string
+      createdAt: number
+      fromAgentId: string | null
+      state: ChatActivityDispatchState
+      toAgentId: string | null
+      updatedAt: number
+    }
+
+interface ChatActivityEntryPayload {
+  created_at: number
+  from_agent_id: string | null
+  id: string
+  kind: 'user_input' | 'agent_status' | 'dispatch'
+  state?: ChatActivityDispatchState
+  text?: string
+  to_agent_id?: string | null
+  updated_at?: number
+}
+
+const fromChatActivityPayload = (payload: ChatActivityEntryPayload): ChatActivityEntry => {
+  if (payload.kind === 'user_input') {
+    return {
+      kind: 'user_input',
+      createdAt: payload.created_at,
+      fromAgentId: payload.from_agent_id,
+      id: payload.id,
+      text: payload.text ?? '',
+      toAgentId: payload.to_agent_id ?? null,
+    }
+  }
+  if (payload.kind === 'agent_status') {
+    return {
+      kind: 'agent_status',
+      createdAt: payload.created_at,
+      fromAgentId: payload.from_agent_id,
+      id: payload.id,
+    }
+  }
+  return {
+    kind: 'dispatch',
+    createdAt: payload.created_at,
+    fromAgentId: payload.from_agent_id,
+    id: payload.id,
+    state: payload.state ?? 'queued',
+    toAgentId: payload.to_agent_id ?? null,
+    updatedAt: payload.updated_at ?? payload.created_at,
+  }
+}
+
+export const listChatActivity = async (
+  workspaceId: string,
+  options: { limit?: number; sinceMs?: number } = {}
+): Promise<ChatActivityEntry[]> => {
+  const params = new URLSearchParams()
+  if (options.limit !== undefined) params.set('limit', String(options.limit))
+  if (options.sinceMs !== undefined) params.set('since', String(options.sinceMs))
+  const query = params.toString()
+  const response = await apiFetch(
+    `/api/ui/workspaces/${workspaceId}/activity${query ? `?${query}` : ''}`
+  )
+
+  if (!response.ok) {
+    throw new Error(await readErrorMessage(response, 'Failed to load chat activity'))
+  }
+
+  const payload = (await response.json()) as ChatActivityEntryPayload[]
+  return payload.map(fromChatActivityPayload)
+}
+
+export const sendUserInput = async (workspaceId: string, text: string): Promise<void> => {
+  const response = await apiFetch(`/api/workspaces/${workspaceId}/user-input`, {
+    body: JSON.stringify({ text }),
+    headers: { 'content-type': 'application/json' },
+    method: 'POST',
+  })
+
+  if (!response.ok) {
+    throw new Error(await readErrorMessage(response, 'Failed to send message'))
+  }
 }

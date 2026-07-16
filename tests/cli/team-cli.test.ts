@@ -125,8 +125,12 @@ describe('team cli with real server', () => {
 
     const output = logSpy.mock.calls[0]?.[0] ?? ''
     const parsed = JSON.parse(output) as Array<{
+      activity_reason_code: string
+      activity_state: string
       command_preset_id: string | null
       id: string
+      last_activity_at: number | null
+      last_activity_kind: string | null
       last_pty_line: string | null
       name: string
       pending_task_count: number
@@ -136,8 +140,14 @@ describe('team cli with real server', () => {
 
     expect(parsed).toEqual([
       {
+        // Alice's worker run is live (started in beforeEach) with no pending
+        // dispatch, so activity is "waiting", not offline.
+        activity_reason_code: 'no_pending_task',
+        activity_state: 'waiting',
         command_preset_id: null,
         id: expect.any(String),
+        last_activity_at: expect.any(Number),
+        last_activity_kind: 'run_started',
         last_pty_line: null,
         name: 'Alice',
         pending_task_count: 0,

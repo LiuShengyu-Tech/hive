@@ -1,8 +1,10 @@
+import { createAgentActivityTracker } from './agent-activity-tracker.js'
 import type { AgentManager } from './agent-manager.js'
 import { type AgentLaunchConfigInput, createAgentRunStore } from './agent-run-store.js'
 import { createAgentRuntime } from './agent-runtime.js'
 import type { LiveAgentRun } from './agent-runtime-types.js'
 import { createAgentSessionStore } from './agent-session-store.js'
+import { createChatActivityStore } from './chat-activity-store.js'
 import { createDispatchLedgerStore } from './dispatch-ledger-store.js'
 import { createMessageLogStore } from './message-log-store.js'
 import { seedOrchestratorLaunchConfig } from './orchestrator-launch.js'
@@ -20,8 +22,10 @@ import { createWorkspaceShellRuntime } from './workspace-shell-runtime.js'
 import { createWorkspaceStore } from './workspace-store.js'
 
 export interface RuntimeStoreServices {
+  agentActivityTracker: ReturnType<typeof createAgentActivityTracker>
   agentRunStore: ReturnType<typeof createAgentRunStore>
   agentRuntime: ReturnType<typeof createAgentRuntime>
+  chatActivityStore: ReturnType<typeof createChatActivityStore>
   db: ReturnType<typeof openRuntimeDatabase>
   dispatchLedgerStore: ReturnType<typeof createDispatchLedgerStore>
   messageLogStore: ReturnType<typeof createMessageLogStore>
@@ -62,6 +66,7 @@ export const createRuntimeStoreServices = (
   const db = openRuntimeDatabase(options.dataDir)
   const messageLogStore = createMessageLogStore(db)
   const dispatchLedgerStore = createDispatchLedgerStore(db)
+  const chatActivityStore = createChatActivityStore(db)
   const agentRunStore = createAgentRunStore(db)
   const agentSessionStore = createAgentSessionStore(db)
   const settings = createSettingsStore(db)
@@ -92,6 +97,7 @@ export const createRuntimeStoreServices = (
   const workerOutputTracker = options.agentManager
     ? createWorkerOutputTracker(options.agentManager.getOutputBus())
     : null
+  const agentActivityTracker = createAgentActivityTracker(options.agentManager?.getOutputBus())
   const agentRuntime = createAgentRuntime(
     options.agentManager,
     agentRunStore,
@@ -99,11 +105,13 @@ export const createRuntimeStoreServices = (
     settings.getCommandPreset,
     (workspaceId, agentId) => {
       workerOutputTracker?.detach(workspaceId, agentId)
+      agentActivityTracker.clear(workspaceId, agentId)
       if (!workspaceStore.hasAgent(workspaceId, agentId)) return
       workspaceStore.markAgentStopped(workspaceId, agentId)
     },
     restartPolicy,
-    (workspaceId, agentId) => workspaceStore.getAgent(workspaceId, agentId)
+    (workspaceId, agentId) => workspaceStore.getAgent(workspaceId, agentId),
+    (workspaceId, agentId) => agentActivityTracker.recordStdinWrite(workspaceId, agentId)
   )
   const teamOps = createTeamOperations({
     agentRuntime,
@@ -121,8 +129,10 @@ export const createRuntimeStoreServices = (
   startExistingWorkspaceWatches()
 
   return {
+    agentActivityTracker,
     agentRunStore,
     agentRuntime,
+    chatActivityStore,
     db,
     dispatchLedgerStore,
     messageLogStore,
@@ -159,6 +169,7 @@ export const createRuntimeStoreLifecycle = ({
         services.workspaceStore.markAgentStopped(workspaceId, agentId)
       } else {
         services.workerOutputTracker?.attach(workspaceId, agentId, run.runId, run.output)
+        services.agentActivityTracker.attachOutput(workspaceId, agentId, run.runId)
       }
       return run
     } catch (error) {
@@ -208,6 +219,7 @@ export const createRuntimeStoreLifecycle = ({
       await services.agentRuntime.close()
       await services.tasksFileWatcher.close()
       services.workerOutputTracker?.closeAll()
+      services.agentActivityTracker.closeAll()
       services.agentRunStore.close?.()
       services.db.close()
     },

@@ -23,6 +23,12 @@ const makeStore = ({
     getLastPtyLineForAgent: vi.fn(
       (_workspaceId: string, agentId: string) => lastPtyLines?.get(agentId) ?? null
     ),
+    // No live run / no activity signals by default — these tests only cover
+    // lastPtyLine + commandPresetId; activity classification has its own
+    // dedicated tests in agent-activity-classifier.test.ts and
+    // team-activity-enrichment.test.ts.
+    getActiveRunByAgentId: vi.fn(() => undefined),
+    getAgentActivitySignals: vi.fn(() => []),
     peekAgentLaunchConfig: vi.fn((_workspaceId: string, agentId: string) =>
       launchConfigs.get(agentId)
     ),
@@ -36,7 +42,11 @@ const makeStore = ({
     },
   }) as unknown as Pick<
     RuntimeStore,
-    'getLastPtyLineForAgent' | 'peekAgentLaunchConfig' | 'settings'
+    | 'getActiveRunByAgentId'
+    | 'getAgentActivitySignals'
+    | 'getLastPtyLineForAgent'
+    | 'peekAgentLaunchConfig'
+    | 'settings'
   >
 
 const worker = (overrides: Partial<TeamListItem> = {}): TeamListItem => ({

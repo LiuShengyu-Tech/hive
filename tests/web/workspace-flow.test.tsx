@@ -95,6 +95,10 @@ describe('workspace flow with real server', () => {
       { timeout: 10_000 }
     )
 
+    // Console is the default landing view; the orchestrator/worker terminal
+    // layout lives behind the "Diagnostic terminal" entry point.
+    fireEvent.click(screen.getByTestId('console-open-diagnostics'))
+
     // Workspace name + path live in the sidebar (workspace row); the canvas
     // sub-header was removed in M6-A polish. Assert the orchestrator slot
     // mounted as the canonical "workspace canvas is loaded" signal.
@@ -158,6 +162,7 @@ describe('workspace flow with real server', () => {
       ).toHaveAttribute('aria-current', 'true')
     })
 
+    fireEvent.click(screen.getByTestId('console-open-diagnostics'))
     expect(screen.getByTestId('orchestrator-start')).toHaveTextContent('Start Orchestrator')
     expect(screen.queryByText('Orchestrator is offline')).toBeNull()
     expect(document.querySelector('[data-pty-slot="orchestrator"]')).toBeNull()
