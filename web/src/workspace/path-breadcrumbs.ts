@@ -3,7 +3,7 @@ export interface BreadcrumbSegment {
   path: string
 }
 
-const rootLabel = (rootPath: string): string => {
+export const rootLabel = (rootPath: string): string => {
   const trimmed = rootPath.replace(/[\\/]+$/, '')
   const segments = trimmed.split(/[\\/]/).filter(Boolean)
   const last = segments[segments.length - 1]

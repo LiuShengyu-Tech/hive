@@ -1,16 +1,16 @@
-// Hive PWA service worker.
+// Akkoord PWA service worker.
 //
 // The single occurrence of the build-time version placeholder lives in the
 // VERSION constant directly below. `web/src/pwa/build-sw.ts` rewrites it at
-// `vite build` time so each Hive release writes to its own cache bucket. Old
-// caches are kept intentionally — a tab still controlled by a previous SW
+// `vite build` time so each Akkoord release writes to its own cache bucket.
+// Old caches are kept intentionally — a tab still controlled by a previous SW
 // generation must be able to resolve its lazy-loaded hashed chunks, and
-// storage growth is bounded by Hive's release cadence.
+// storage growth is bounded by Akkoord's release cadence.
 
 const VERSION = '__HIVE_VERSION__'
-const SHELL_CACHE = `hive-cache-v${VERSION}-shell`
-const ASSETS_CACHE = `hive-cache-v${VERSION}-assets`
-const STATIC_CACHE = `hive-cache-v${VERSION}-static`
+const SHELL_CACHE = `akkoord-cache-v${VERSION}-shell`
+const ASSETS_CACHE = `akkoord-cache-v${VERSION}-assets`
+const STATIC_CACHE = `akkoord-cache-v${VERSION}-static`
 
 const SHELL_PRECACHE = ['/']
 const STATIC_PRECACHE = [

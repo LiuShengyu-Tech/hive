@@ -30,7 +30,7 @@ const waitFor = async (predicate, timeoutMs = 5000) => {
     if (value) return value
     await new Promise((resolveTimer) => setTimeout(resolveTimer, 25))
   }
-  throw new Error('Timed out waiting for packaged hive runtime to start')
+  throw new Error('Timed out waiting for packaged akkoord runtime to start')
 }
 
 const stopChild = async (child) => {
@@ -72,22 +72,24 @@ try {
     stdio: 'inherit',
   })
 
-  const packageRoot = join(tempDir, 'node_modules', '@tt-a1i', 'hive')
-  const hiveBin = join(tempDir, 'node_modules', '.bin', binLinkName('hive'))
+  const packageRoot = join(tempDir, 'node_modules', 'akkoord')
+  const akkoordBin = join(tempDir, 'node_modules', '.bin', binLinkName('akkoord'))
+  const akkoordTeamBin = join(tempDir, 'node_modules', '.bin', binLinkName('akkoord-team'))
   const teamBin = join(tempDir, 'node_modules', '.bin', 'team')
   const teamCmdBin = join(tempDir, 'node_modules', '.bin', 'team.cmd')
   const internalTeam = join(packageRoot, 'dist', 'bin', 'team')
   const internalTeamCmd = join(packageRoot, 'dist', 'bin', 'team.cmd')
   const internalTeamLauncher = process.platform === 'win32' ? internalTeamCmd : internalTeam
 
-  if (!existsSync(hiveBin)) throw new Error('Packaged hive bin was not linked')
+  if (!existsSync(akkoordBin)) throw new Error('Packaged akkoord bin was not linked')
+  if (!existsSync(akkoordTeamBin)) throw new Error('Packaged akkoord-team bin was not linked')
   if (existsSync(teamBin) || existsSync(teamCmdBin)) {
     throw new Error('team must not be exposed as a global package bin')
   }
   if (!existsSync(internalTeam)) throw new Error('Internal dist/bin/team is missing')
   if (!existsSync(internalTeamCmd)) throw new Error('Internal dist/bin/team.cmd is missing')
 
-  const child = spawn(hiveBin, ['--port', '0'], {
+  const child = spawn(akkoordBin, ['--port', '0'], {
     env: {
       ...process.env,
       HIVE_DATA_DIR: join(tempDir, 'data'),
@@ -108,7 +110,7 @@ try {
 
   try {
     const port = await waitFor(() => {
-      const match = stdout.match(/Hive running at http:\/\/127\.0\.0\.1:(\d+)/)
+      const match = stdout.match(/Akkoord running at http:\/\/127\.0\.0\.1:(\d+)/)
       return match?.[1]
     }, runtimeStartTimeoutMs).catch((error) => {
       const childOutput = [stdout.trim(), stderr.trim()].filter(Boolean).join('\n')

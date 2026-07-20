@@ -16,7 +16,7 @@ const nativeFetch = globalThis.fetch
 const tempDirs: string[] = []
 
 beforeEach(async () => {
-  window.localStorage.setItem('hive.first-run-seen', '1')
+  window.localStorage.setItem('akkoord.first-run-seen', '1')
   sandboxRoot = mkdtempSync(join(tmpdir(), 'hive-fs-sandbox-'))
   mkdirSync(join(sandboxRoot, 'alpha-project'), { recursive: true })
   tempDirs.push(sandboxRoot)
@@ -58,6 +58,8 @@ describe('workspace create initial state', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'New Workspace' }))
 
+    await screen.findByTestId('add-workspace-dialog')
+    fireEvent.click(screen.getByTestId('add-workspace-system-picker'))
     const confirm = await screen.findByTestId('confirm-workspace-dialog')
     fireEvent.change(within(confirm).getByTestId('confirm-workspace-name'), {
       target: { value: 'Alpha' },

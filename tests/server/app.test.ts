@@ -261,6 +261,9 @@ describe('runtime http app', () => {
     expect(response.status).toBe(200)
     expect(response.headers.get('set-cookie')).toContain('HttpOnly')
     expect(response.headers.get('set-cookie')).toContain('SameSite=Strict')
+    // akkoord_ui_token, not hive_ui_token: an Akkoord tab must not accept (or
+    // be accepted by) a session cookie left behind by a co-installed Hive.
+    expect(response.headers.get('set-cookie')).toContain('akkoord_ui_token=')
     await expect(response.json()).resolves.toEqual({
       ok: true,
     })

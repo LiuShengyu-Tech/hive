@@ -184,11 +184,11 @@ describe('WorkspaceDetail shell terminal button', () => {
   test('panel close hides the shell panel without stopping the shell and Terminal restores it', async () => {
     const shell = shellRun()
     window.localStorage.setItem(
-      `hive.terminal-panel.tabs.${workspace.id}`,
+      `akkoord.terminal-panel.tabs.${workspace.id}`,
       JSON.stringify([`shell:${shell.run_id}`])
     )
     window.localStorage.setItem(
-      `hive.terminal-panel.active.${workspace.id}`,
+      `akkoord.terminal-panel.active.${workspace.id}`,
       `shell:${shell.run_id}`
     )
 
@@ -217,11 +217,11 @@ describe('WorkspaceDetail shell terminal button', () => {
     const run = shellRun('shell-run-2')
     const close = deferred<void>()
     window.localStorage.setItem(
-      `hive.terminal-panel.tabs.${workspace.id}`,
+      `akkoord.terminal-panel.tabs.${workspace.id}`,
       JSON.stringify([`shell:${closingRun.run_id}`])
     )
     window.localStorage.setItem(
-      `hive.terminal-panel.active.${workspace.id}`,
+      `akkoord.terminal-panel.active.${workspace.id}`,
       `shell:${closingRun.run_id}`
     )
     vi.mocked(closeWorkspaceShell).mockReturnValue(close.promise)
@@ -258,10 +258,13 @@ describe('WorkspaceDetail shell terminal button', () => {
   test('focuses an existing shell tab without starting another shell', async () => {
     const shell = shellRun()
     window.localStorage.setItem(
-      `hive.terminal-panel.tabs.${workspace.id}`,
+      `akkoord.terminal-panel.tabs.${workspace.id}`,
       JSON.stringify([`worker:${worker.id}`, `shell:${shell.run_id}`])
     )
-    window.localStorage.setItem(`hive.terminal-panel.active.${workspace.id}`, `worker:${worker.id}`)
+    window.localStorage.setItem(
+      `akkoord.terminal-panel.active.${workspace.id}`,
+      `worker:${worker.id}`
+    )
 
     renderWorkspaceDetail({ terminalRuns: [workerRun(), shell] })
     const panel = await screen.findByTestId('terminal-bottom-panel')
@@ -298,7 +301,7 @@ describe('WorkspaceDetail shell terminal button', () => {
       await ws1Start.promise
     })
 
-    const storedTabs = window.localStorage.getItem(`hive.terminal-panel.tabs.${workspaceTwo.id}`)
+    const storedTabs = window.localStorage.getItem(`akkoord.terminal-panel.tabs.${workspaceTwo.id}`)
     expect(storedTabs ?? '').not.toContain(lateWs1Run.run_id)
     expect(screen.queryByTestId('terminal-bottom-panel')).not.toBeInTheDocument()
 

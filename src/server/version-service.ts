@@ -18,7 +18,7 @@ type NpmPackageMetadata = {
 }
 
 const VERSION_CACHE_MS = 6 * 60 * 60 * 1000
-const REGISTRY_URL = 'https://registry.npmjs.org/@tt-a1i%2Fhive/latest'
+const REGISTRY_URL = `https://registry.npmjs.org/${PACKAGE_NAME}/latest`
 
 const parseVersion = (version: string) => {
   const [core = '', prerelease = ''] = version.split('-', 2)
@@ -44,10 +44,10 @@ export const compareVersions = (left: string, right: string) => {
 
 const buildVersionInfo = (currentVersion: string, latestVersion: string): VersionInfoPayload => ({
   current_version: currentVersion,
-  // Show `hive update` as the primary upgrade path now that the subcommand
+  // Show `akkoord update` as the primary upgrade path now that the subcommand
   // exists; it prints the npm fallback if its own spawn fails, so users
   // running on Windows / Linux without a working npm in PATH still recover.
-  install_hint: 'hive update',
+  install_hint: 'akkoord update',
   latest_version: latestVersion,
   package_name: PACKAGE_NAME,
   release_url: `https://www.npmjs.com/package/${PACKAGE_NAME}/v/${latestVersion}`,

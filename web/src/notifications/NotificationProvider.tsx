@@ -29,7 +29,7 @@ interface NotificationApi {
   updateSettings: (patch: Partial<NotificationSettings>) => void
 }
 
-export const NOTIFICATION_SETTINGS_KEY = 'hive.notification.settings'
+export const NOTIFICATION_SETTINGS_KEY = 'akkoord.notification.settings'
 
 const DEFAULT_SETTINGS: NotificationSettings = {
   desktop: false,

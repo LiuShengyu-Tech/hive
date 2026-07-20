@@ -1,7 +1,7 @@
 import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useState } from 'react'
 
-const HEIGHT_KEY = 'hive.terminal-panel.height'
-const COLLAPSED_KEY = 'hive.terminal-panel.collapsed'
+const HEIGHT_KEY = 'akkoord.terminal-panel.height'
+const COLLAPSED_KEY = 'akkoord.terminal-panel.collapsed'
 
 export const TERMINAL_PANEL_MIN_HEIGHT = 160
 const DEFAULT_RATIO = 0.35

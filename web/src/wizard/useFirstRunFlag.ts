@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 
-const KEY = 'hive.first-run-seen'
+const KEY = 'akkoord.first-run-seen'
 
 export const useFirstRunFlag = () => {
   const [seen, setSeen] = useState(() => {

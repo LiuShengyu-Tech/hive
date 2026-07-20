@@ -10,8 +10,10 @@ import type { WorkspaceCreateInput } from './workspace-create-input.js'
 
 type AddWorkspaceDialogProps = {
   /**
-   * Discriminator: `idle` = dialog closed; `request-pick` = parent asked us to
-   * open a new flow, we should fire the native picker on mount.
+   * Discriminator: `idle` = dialog closed; any change to a non-zero value =
+   * parent asked us to open a new flow. We open directly into the in-app
+   * 3-pane browser (`browse`) — the native OS picker is only ever reached
+   * via the explicit "Use system folder picker" button.
    */
   trigger: number
   onClose: () => void
@@ -38,7 +40,7 @@ export const AddWorkspaceDialog = ({ trigger, onClose, onCreate }: AddWorkspaceD
   const { t } = useI18n()
   // Effect-stable view of `t`: writing to a ref lets the trigger-driven
   // useEffect read the current translator without re-running each render
-  // (which would re-fire the native folder picker every time language changes).
+  // (which would reset the flow back to `browse` every time language changes).
   const tRef = useRef(t)
   useEffect(() => {
     tRef.current = t
@@ -52,20 +54,15 @@ export const AddWorkspaceDialog = ({ trigger, onClose, onCreate }: AddWorkspaceD
     id: string
     presets: CommandPreset[]
   }>({ error: null, id: DEFAULT_COMMAND_PRESET_ID, presets: [] })
-  // Keep the latest onClose in a ref so the pick effect can depend only on
-  // `trigger`. If we listed onClose in the deps array, a fresh inline lambda
-  // from the parent (which is the normal React pattern) would re-fire the
-  // native picker every render — including after a successful create.
-  const onCloseRef = useRef(onClose)
-  useEffect(() => {
-    onCloseRef.current = onClose
-  }, [onClose])
+  // Guards the in-flight native-picker fetch below against a dialog close
+  // (or a second picker click) racing its resolution.
+  const pickTokenRef = useRef(0)
 
   useEffect(() => {
     if (trigger === 0) return
     let cancelled = false
     setCommandPresetError(null)
-    const presetsReady = listCommandPresets()
+    listCommandPresets()
       .then((presets) => {
         if (cancelled) return
         const nextId = presets.some(
@@ -89,20 +86,29 @@ export const AddWorkspaceDialog = ({ trigger, onClose, onCreate }: AddWorkspaceD
         setCommandPresetId(DEFAULT_COMMAND_PRESET_ID)
         setCommandPresetError(errorMessage)
       })
+    // Default entry point is the in-app 3-pane browser. The native OS picker
+    // is opt-in only (see `handleUseSystemPicker`), never fired on open.
+    setStage({ kind: 'browse' })
+    return () => {
+      cancelled = true
+    }
+  }, [trigger])
+
+  const handleUseSystemPicker = () => {
+    const token = ++pickTokenRef.current
     setStage({ kind: 'picking' })
     pickFolder()
-      .then(async (result) => {
-        await presetsReady
-        if (cancelled) return
-        // User canceled the native dialog — dismiss silently without showing
-        // any additional UI. This mirrors how macOS Finder handles cancel.
+      .then((result) => {
+        if (pickTokenRef.current !== token) return
+        // User canceled the native dialog — return to the in-app browser
+        // rather than closing the whole Add Workspace flow, since the
+        // browser (not the native picker) is the default surface now.
         if (result.canceled) {
           if (result.error) {
             setStage({ kind: 'error', message: result.error })
             return
           }
-          setStage({ kind: 'idle' })
-          onCloseRef.current()
+          setStage({ kind: 'browse' })
           return
         }
         if (!result.supported) {
@@ -121,17 +127,15 @@ export const AddWorkspaceDialog = ({ trigger, onClose, onCreate }: AddWorkspaceD
         setStage({ kind: 'confirm', probe: result.probe, pasteDefault: false })
       })
       .catch((error: unknown) => {
-        if (cancelled) return
+        if (pickTokenRef.current !== token) return
         const message =
           error instanceof Error ? error.message : tRef.current('workspace.error.pickerFailed')
         setStage({ kind: 'error', message })
       })
-    return () => {
-      cancelled = true
-    }
-  }, [trigger])
+  }
 
   const handleCancel = () => {
+    pickTokenRef.current += 1
     setStage({ kind: 'idle' })
     onClose()
   }
@@ -168,8 +172,12 @@ export const AddWorkspaceDialog = ({ trigger, onClose, onCreate }: AddWorkspaceD
   if (stage.kind === 'idle') return null
   if (stage.kind === 'picking') {
     // Esc / click-outside cancels the in-flight picker; without onOpenChange
-    // the dialog was unkillable until the native picker resolved.
-    const cancelPicking = () => setStage({ kind: 'idle' })
+    // the dialog was unkillable until the native picker resolved. Return to
+    // the in-app browser (the default surface) rather than closing outright.
+    const cancelPicking = () => {
+      pickTokenRef.current += 1
+      setStage({ kind: 'browse' })
+    }
     return (
       <Dialog.Root open onOpenChange={(next) => !next && cancelPicking()}>
         <Dialog.Portal>
@@ -261,6 +269,7 @@ export const AddWorkspaceDialog = ({ trigger, onClose, onCreate }: AddWorkspaceD
         onClose={handleCancel}
         onCommandPresetChange={handleCommandPresetChange}
         onCreate={handleCreate}
+        onUseSystemPicker={handleUseSystemPicker}
         open
       />
     )

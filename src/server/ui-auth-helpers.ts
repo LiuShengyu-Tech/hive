@@ -25,7 +25,7 @@ export const requireUiTokenFromRequest = (
   const cookieHeader = Array.isArray(request.headers.cookie)
     ? request.headers.cookie.join('; ')
     : request.headers.cookie
-  const token = readCookie(cookieHeader, 'hive_ui_token')
+  const token = readCookie(cookieHeader, 'akkoord_ui_token')
   if (!validateUiToken(token)) {
     throw new ForbiddenError('UI endpoint requires valid UI token')
   }

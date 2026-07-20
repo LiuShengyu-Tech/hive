@@ -8,13 +8,13 @@ import {
 
 export const HIVE_UPDATE_USAGE = [
   'Usage:',
-  '  hive update',
+  '  akkoord update',
   '',
-  `Runs \`${INSTALL_COMMAND_DISPLAY}\` to upgrade Hive in place.`,
-  'Restart any running Hive process afterwards to pick up the new version.',
+  `Runs \`${INSTALL_COMMAND_DISPLAY}\` to upgrade Akkoord in place.`,
+  'Restart any running Akkoord process afterwards to pick up the new version.',
   '',
-  'Note: only npm-installed Hive can be upgraded this way. If you installed',
-  'Hive via pnpm or yarn, upgrade through the same package manager instead;',
+  'Note: only npm-installed Akkoord can be upgraded this way. If you installed',
+  'Akkoord via pnpm or yarn, upgrade through the same package manager instead;',
   'otherwise the npm copy will shadow your existing install.',
   '',
   'Options:',
@@ -83,7 +83,7 @@ export const runHiveUpdateCommand = async (
   }
 
   // Reject unknown flags rather than silently ignoring them — keeps behavior
-  // consistent with how `parsePort` validates `hive` itself.
+  // consistent with how `parsePort` validates `akkoord` itself.
   const extra = argv.find((arg) => arg !== '--help' && arg !== '-h')
   if (extra !== undefined) {
     console.error(`Unknown argument: ${extra}`)
@@ -104,7 +104,7 @@ export const runHiveUpdateCommand = async (
   }
 
   if (result.exitCode === 0) {
-    console.log('Hive updated. Restart any running Hive process to pick up the new version.')
+    console.log('Akkoord updated. Restart any running Akkoord process to pick up the new version.')
     return 0
   }
 

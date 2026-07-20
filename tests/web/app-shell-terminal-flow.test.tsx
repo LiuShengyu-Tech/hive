@@ -122,7 +122,7 @@ const fetchThroughServer = async (input: RequestInfo | URL, init?: RequestInit) 
 
 beforeEach(async () => {
   window.localStorage?.clear?.()
-  window.localStorage.setItem('hive.first-run-seen', '1')
+  window.localStorage.setItem('akkoord.first-run-seen', '1')
   workspacePath = mkdtempSync(join(tmpdir(), 'hive-app-shell-terminal-flow-'))
   mkdirSync(workspacePath, { recursive: true })
   tempDirs.push(workspacePath)

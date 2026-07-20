@@ -12,7 +12,7 @@ import {
 } from './OrchestratorPane.js'
 import { useWorkerModalResize, WORKER_MODAL_MIN } from './useWorkerModalResize.js'
 
-const ORCHESTRATOR_MODAL_STORAGE_KEY = 'hive.orchestrator-modal.width'
+const ORCHESTRATOR_MODAL_STORAGE_KEY = 'akkoord.orchestrator-modal.width'
 
 const stateDescriptionKey: Record<OrchestratorPaneState['kind'], TranslationKey> = {
   failed: 'orchestrator.failed',

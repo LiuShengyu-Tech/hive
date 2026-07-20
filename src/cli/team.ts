@@ -56,7 +56,7 @@ const describeFetchError = (baseUrl: string, error: unknown) => {
   const cause =
     error instanceof Error && error.cause instanceof Error ? ` (${error.cause.message})` : ''
   const message = error instanceof Error ? error.message : String(error)
-  return `Failed to reach Hive runtime at ${baseUrl}: ${message}${cause}. Check HIVE_PORT and make sure the Hive runtime is still running.`
+  return `Failed to reach Akkoord runtime at ${baseUrl}: ${message}${cause}. Check HIVE_PORT and make sure the Akkoord runtime is still running.`
 }
 
 const fetchRuntime = async (baseUrl: string, path: string, init: RequestInit) => {

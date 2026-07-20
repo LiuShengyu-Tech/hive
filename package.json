@@ -1,7 +1,7 @@
 {
-  "name": "@tt-a1i/hive",
+  "name": "akkoord",
   "version": "1.4.0",
-  "description": "Run Claude Code, Codex, Gemini, OpenCode, Qwen, and other CLI agents as a visible local team in your browser.",
+  "description": "Akkoord — a source-available fork of Hive by tt-a1i. Run Claude Code, Codex, Gemini, OpenCode, Qwen, and other CLI agents as a visible local team in your browser.",
   "type": "module",
   "packageManager": "pnpm@10.30.3",
   "license": "BUSL-1.1",
@@ -47,7 +47,8 @@
     "access": "public"
   },
   "bin": {
-    "hive": "dist/src/cli/hive.js"
+    "akkoord": "dist/src/cli/hive.js",
+    "akkoord-team": "dist/src/cli/team.js"
   },
   "scripts": {
     "clean": "node scripts/clean-build.mjs",

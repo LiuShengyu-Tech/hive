@@ -6,8 +6,8 @@ import {
   useTerminalPanelHeight,
 } from '../../web/src/terminal/useTerminalPanelHeight.js'
 
-const HEIGHT_KEY = 'hive.terminal-panel.height'
-const COLLAPSED_KEY = 'hive.terminal-panel.collapsed'
+const HEIGHT_KEY = 'akkoord.terminal-panel.height'
+const COLLAPSED_KEY = 'akkoord.terminal-panel.collapsed'
 
 // jsdom lacks PointerEvent; alias to MouseEvent (same shape we use: clientY, bubbles).
 if (typeof globalThis.PointerEvent === 'undefined') {

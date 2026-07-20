@@ -9,8 +9,8 @@ export type TerminalTab =
   | { id: string; kind: 'worker'; workerId: string; runId: string | null; label: string }
   | { id: string; kind: 'shell'; runId: string; label: string }
 
-const tabsKey = (workspaceId: string) => `hive.terminal-panel.tabs.${workspaceId}`
-const activeKey = (workspaceId: string) => `hive.terminal-panel.active.${workspaceId}`
+const tabsKey = (workspaceId: string) => `akkoord.terminal-panel.tabs.${workspaceId}`
+const activeKey = (workspaceId: string) => `akkoord.terminal-panel.active.${workspaceId}`
 
 const workerTabId = (workerId: string) => `worker:${workerId}`
 const shellTabId = (runId: string) => `shell:${runId}`

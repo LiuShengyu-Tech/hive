@@ -9,8 +9,8 @@ import {
 } from '../../web/src/terminal/useTerminalPanelTabs.js'
 
 const WORKSPACE_ID = 'ws-1'
-const TABS_KEY = `hive.terminal-panel.tabs.${WORKSPACE_ID}`
-const ACTIVE_KEY = `hive.terminal-panel.active.${WORKSPACE_ID}`
+const TABS_KEY = `akkoord.terminal-panel.tabs.${WORKSPACE_ID}`
+const ACTIVE_KEY = `akkoord.terminal-panel.active.${WORKSPACE_ID}`
 
 const buildRun = (overrides: Partial<TerminalRunSummary> = {}): TerminalRunSummary => ({
   agent_id: 'worker-a',
@@ -149,8 +149,8 @@ describe('useTerminalPanelTabs', () => {
   })
 
   test('switching workspaceId loads that workspace’s persisted tab list', () => {
-    window.localStorage.setItem('hive.terminal-panel.tabs.ws-2', JSON.stringify(['worker:zzz']))
-    window.localStorage.setItem('hive.terminal-panel.active.ws-2', 'worker:zzz')
+    window.localStorage.setItem('akkoord.terminal-panel.tabs.ws-2', JSON.stringify(['worker:zzz']))
+    window.localStorage.setItem('akkoord.terminal-panel.active.ws-2', 'worker:zzz')
     const workers = [
       {
         id: 'zzz',

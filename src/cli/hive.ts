@@ -29,18 +29,26 @@ type ListenError = Error & {
   port?: number
 }
 
+/**
+ * Deliberately distinct from both the historical Hive default (3000, a
+ * common collision with other local dev servers) and upstream Hive 2.1.18's
+ * current default (9483), so Akkoord and an existing Hive install can run
+ * side by side without a port fight.
+ */
+const DEFAULT_PORT = 9487
+
 export const HIVE_USAGE = [
   'Usage:',
-  '  hive [--port <port>]',
-  '  hive update',
+  '  akkoord [--port <port>]',
+  '  akkoord update',
   '',
   'Options:',
-  '  --port <port>   Bind the local runtime to a specific port (default: 3000).',
+  `  --port <port>   Bind the local runtime to a specific port (default: ${DEFAULT_PORT}).`,
   '  -h, --help      Print this help.',
-  '  -v, --version   Print the installed Hive version.',
+  '  -v, --version   Print the installed Akkoord version.',
   '',
   'Commands:',
-  '  update          Upgrade Hive in place via `npm install -g`.',
+  '  update          Upgrade Akkoord in place via `npm install -g`.',
 ].join('\n')
 
 export const handleHiveInfoCommand = (argv: string[]) => {
@@ -68,7 +76,7 @@ const parsePort = (argv: string[]) => {
 
     const value = argv[index + 1]
     if (!value) {
-      throw new Error('Usage: hive [--port <port>]')
+      throw new Error('Usage: akkoord [--port <port>]')
     }
 
     const port = Number.parseInt(value, 10)
@@ -80,16 +88,21 @@ const parsePort = (argv: string[]) => {
     index += 1
   }
 
-  return parsedPort ?? 3000
+  return parsedPort ?? DEFAULT_PORT
 }
 
-const resolveDataDir = () => process.env.HIVE_DATA_DIR || join(homedir(), '.config', 'hive')
+// AGENTS.md §5: HIVE_DATA_DIR stays the internal-protocol env var name (an
+// agent session or script that already sets it must keep working), but the
+// *default* directory is Akkoord's own — never read or write an existing
+// Hive install's ~/.config/hive/runtime.sqlite (currently schema v40 on
+// upstream 2.1.18) without an explicit override.
+const resolveDataDir = () => process.env.HIVE_DATA_DIR || join(homedir(), '.config', 'akkoord')
 
 const maybePrintUpdateHint = async (versionService: VersionService) => {
   const info = await versionService.getVersionInfo()
   if (!info.update_available) return
   console.log(
-    `Hive update available: ${info.current_version} -> ${info.latest_version}. Run: ${info.install_hint}`
+    `Akkoord update available: ${info.current_version} -> ${info.latest_version}. Run: ${info.install_hint}`
   )
 }
 
@@ -98,17 +111,17 @@ const isListenError = (error: unknown): error is ListenError =>
 
 const formatPortInUseMessage = (port: number) =>
   [
-    `Hive could not start because port ${port} is already in use.`,
+    `Akkoord could not start because port ${port} is already in use.`,
     '',
-    'Another Hive instance may already be running:',
+    'Another Akkoord instance may already be running:',
     `  http://127.0.0.1:${port}`,
     '',
     'Options:',
-    '  - Open the existing Hive window.',
+    '  - Open the existing Akkoord window.',
     '  - Stop the process using that port:',
     `      lsof -tiTCP:${port} -sTCP:LISTEN | xargs kill`,
-    '  - Start Hive on another port:',
-    `      hive --port ${port + 1}`,
+    '  - Start Akkoord on another port:',
+    `      akkoord --port ${port + 1}`,
   ].join('\n')
 
 const formatListenError = (error: unknown, requestedPort: number) => {
@@ -190,7 +203,7 @@ export const runHiveCommand = async (
   process.once('SIGTERM', gracefulShutdown)
   process.once('SIGINT', gracefulShutdown)
 
-  console.log(`Hive running at http://127.0.0.1:${address.port}`)
+  console.log(`Akkoord running at http://127.0.0.1:${address.port}`)
   void maybePrintUpdateHint(versionService).catch(() => {})
 
   return {

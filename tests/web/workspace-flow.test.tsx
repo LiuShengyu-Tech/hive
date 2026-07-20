@@ -19,7 +19,7 @@ const nativeFetch = globalThis.fetch
 const tempDirs: string[] = []
 
 beforeEach(async () => {
-  window.localStorage.setItem('hive.first-run-seen', '1')
+  window.localStorage.setItem('akkoord.first-run-seen', '1')
   sandboxRoot = mkdtempSync(join(tmpdir(), 'hive-fs-sandbox-'))
   mkdirSync(join(sandboxRoot, 'alpha-project'), { recursive: true })
   tempDirs.push(sandboxRoot)
@@ -64,7 +64,7 @@ afterEach(async () => {
 })
 
 describe('workspace flow with real server', () => {
-  test('Add Workspace native-picker flow: compact confirm → create → sidebar + sub-header', async () => {
+  test('Add Workspace via system folder picker: compact confirm → create → sidebar + sub-header', async () => {
     render(<App />)
 
     await waitFor(() => {
@@ -72,7 +72,10 @@ describe('workspace flow with real server', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'New Workspace' }))
 
-    // User-triggered pick-folder → mock returns the sandbox dir → compact confirm opens.
+    // Default surface is the in-app browser; "Use system folder picker" is the
+    // opt-in secondary path — mock returns the sandbox dir → compact confirm opens.
+    await screen.findByTestId('add-workspace-dialog')
+    fireEvent.click(screen.getByTestId('add-workspace-system-picker'))
     const confirm = await screen.findByTestId('confirm-workspace-dialog')
     expect(within(confirm).getByTestId('confirm-workspace-path')).toHaveValue(
       join(sandboxRoot, 'alpha-project')

@@ -19,8 +19,8 @@ const tempDirs: string[] = []
 let fetchCalls: Array<{ method: string; pathname: string }> = []
 
 beforeEach(async () => {
-  window.localStorage.removeItem?.('hive.workspace-sidebar.width')
-  window.localStorage.setItem('hive.first-run-seen', '1')
+  window.localStorage.removeItem?.('akkoord.workspace-sidebar.width')
+  window.localStorage.setItem('akkoord.first-run-seen', '1')
   sandboxRoot = mkdtempSync(join(tmpdir(), 'hive-app-shell-fs-'))
   mkdirSync(join(sandboxRoot, 'placeholder'), { recursive: true })
   tempDirs.push(sandboxRoot)
@@ -77,9 +77,12 @@ describe('app shell with real server', () => {
     expect(screen.queryByTestId('add-workspace-dialog')).toBeNull()
     expect(fetchCalls).not.toContainEqual({ method: 'POST', pathname: '/api/fs/pick-folder' })
 
+    // Default Add Workspace surface is the in-app 3-pane browser, not the
+    // native picker — clicking New Workspace must not fire pick-folder either.
     fireEvent.click(screen.getByRole('button', { name: 'New Workspace' }))
-    const confirm = await screen.findByTestId('confirm-workspace-dialog')
-    expect(within(confirm).getByTestId('confirm-workspace-create')).toBeInTheDocument()
+    const browse = await screen.findByTestId('add-workspace-dialog')
+    expect(within(browse).getByTestId('add-workspace-create')).toBeInTheDocument()
+    expect(fetchCalls).not.toContainEqual({ method: 'POST', pathname: '/api/fs/pick-folder' })
 
     // Radix Dialog locks the rest of the tree (aria-hidden) — query with
     // `hidden: true` so testing-library traverses past the inert node.
@@ -98,7 +101,7 @@ describe('app shell with real server', () => {
       expect(screen.getByTestId('welcome-pane')).toBeInTheDocument()
     })
     fireEvent.click(screen.getByRole('button', { name: /add your first workspace/i }))
-    expect(await screen.findByTestId('confirm-workspace-dialog')).toBeInTheDocument()
+    expect(await screen.findByTestId('add-workspace-dialog')).toBeInTheDocument()
   })
 
   test('workspace create failure keeps dialog open and surfaces error toast', async () => {
@@ -124,6 +127,8 @@ describe('app shell with real server', () => {
     render(<App />)
     await screen.findByTestId('welcome-pane')
     fireEvent.click(screen.getByRole('button', { name: /add your first workspace/i }))
+    await screen.findByTestId('add-workspace-dialog')
+    fireEvent.click(screen.getByTestId('add-workspace-system-picker'))
     const confirm = await screen.findByTestId('confirm-workspace-dialog')
     fireEvent.click(within(confirm).getByTestId('confirm-workspace-startup-toggle'))
     fireEvent.change(within(confirm).getByTestId('confirm-workspace-startup-command'), {
@@ -149,7 +154,7 @@ describe('app shell with real server', () => {
     render(<App />)
     // Toast surfaces the failure (mid-session error path remains intact).
     await waitFor(() => {
-      expect(screen.getByTestId('toast')).toHaveTextContent(/could not reach hive runtime/i)
+      expect(screen.getByTestId('toast')).toHaveTextContent(/could not reach akkoord runtime/i)
     })
     // Workspace area is replaced by the offline page, which exposes a retry
     // affordance the auto-reconnect timer also drives.

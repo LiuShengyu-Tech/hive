@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const PACKAGE_NAME = '@tt-a1i/hive'
+export const PACKAGE_NAME = 'akkoord'
 
 /**
  * Canonical argv for the upgrade command. Sharing one source between the

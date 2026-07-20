@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
@@ -47,7 +49,7 @@ describe('hive cli', () => {
 
     try {
       expect(result.port).toBeGreaterThan(0)
-      expect(logSpy).toHaveBeenCalledWith(`Hive running at http://127.0.0.1:${result.port}`)
+      expect(logSpy).toHaveBeenCalledWith(`Akkoord running at http://127.0.0.1:${result.port}`)
     } finally {
       await result.close()
     }
@@ -60,10 +62,10 @@ describe('hive cli', () => {
       versionService: {
         getVersionInfo: async () => ({
           current_version: '0.6.0-alpha.3',
-          install_hint: 'npm install -g @tt-a1i/hive@latest',
+          install_hint: 'akkoord update',
           latest_version: '0.6.0-alpha.4',
-          package_name: '@tt-a1i/hive',
-          release_url: 'https://www.npmjs.com/package/@tt-a1i/hive/v/0.6.0-alpha.4',
+          package_name: 'akkoord',
+          release_url: 'https://www.npmjs.com/package/akkoord/v/0.6.0-alpha.4',
           update_available: true,
         }),
       },
@@ -72,7 +74,7 @@ describe('hive cli', () => {
     try {
       await vi.waitFor(() => {
         expect(logSpy).toHaveBeenCalledWith(
-          'Hive update available: 0.6.0-alpha.3 -> 0.6.0-alpha.4. Run: npm install -g @tt-a1i/hive@latest'
+          'Akkoord update available: 0.6.0-alpha.3 -> 0.6.0-alpha.4. Run: akkoord update'
         )
       })
     } finally {
@@ -108,10 +110,10 @@ describe('hive update cli', () => {
     const code = await runHiveUpdateCommand([], { runUpdate })
 
     expect(code).toBe(0)
-    expect(calls).toEqual([{ command: 'npm', args: ['install', '-g', '@tt-a1i/hive@latest'] }])
-    expect(logSpy).toHaveBeenCalledWith('Running: npm install -g @tt-a1i/hive@latest')
+    expect(calls).toEqual([{ command: 'npm', args: ['install', '-g', 'akkoord@latest'] }])
+    expect(logSpy).toHaveBeenCalledWith('Running: npm install -g akkoord@latest')
     expect(logSpy).toHaveBeenCalledWith(
-      'Hive updated. Restart any running Hive process to pick up the new version.'
+      'Akkoord updated. Restart any running Akkoord process to pick up the new version.'
     )
   })
 
@@ -127,7 +129,7 @@ describe('hive update cli', () => {
     // EACCES / sudo-required installs land here; the recovery hint must be
     // surfaced on this path too, not only on spawn ENOENT.
     expect(errorSpy).toHaveBeenCalledWith(
-      'You can run the upgrade manually: npm install -g @tt-a1i/hive@latest'
+      'You can run the upgrade manually: npm install -g akkoord@latest'
     )
   })
 
@@ -144,7 +146,7 @@ describe('hive update cli', () => {
     expect(code).toBe(1)
     expect(errorSpy).toHaveBeenCalledWith('Failed to spawn npm: spawn npm ENOENT')
     expect(errorSpy).toHaveBeenCalledWith(
-      'You can run the upgrade manually: npm install -g @tt-a1i/hive@latest'
+      'You can run the upgrade manually: npm install -g akkoord@latest'
     )
   })
 
@@ -241,9 +243,54 @@ describe('hive cli dispatch (real subprocess)', () => {
     )
 
     expect(result.code).toBe(0)
-    expect(result.stdout).toContain('Runs `npm install -g @tt-a1i/hive@latest`')
-    expect(result.stdout).toContain('hive update')
-    // Update help must NOT print the generic `hive` usage with `--port`.
+    expect(result.stdout).toContain('Runs `npm install -g akkoord@latest`')
+    expect(result.stdout).toContain('akkoord update')
+    // Update help must NOT print the generic `akkoord` usage with `--port`.
     expect(result.stdout).not.toContain('--port <port>')
   })
+
+  // Proves the real default data directory in isolation: no HIVE_DATA_DIR
+  // override, only a throwaway HOME so this never touches a real user's
+  // ~/.config. If this ever regressed to reading ~/.config/hive (an existing
+  // Hive install's v40 database) instead of creating its own akkoord dir,
+  // this is the test that would catch it.
+  test('with no HIVE_DATA_DIR override, creates its data dir under ~/.config/akkoord', async () => {
+    const fakeHome = mkdtempSync(join(tmpdir(), 'akkoord-cli-home-'))
+    try {
+      const childEnv = { ...process.env, HOME: fakeHome }
+      delete childEnv.HIVE_DATA_DIR
+
+      const child = spawn('node_modules/.bin/tsx', ['src/cli/hive.ts', '--port', '0'], {
+        env: childEnv,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+
+      let stdout = ''
+      child.stdout.on('data', (chunk: Buffer) => {
+        stdout += chunk.toString()
+      })
+
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(
+          () => reject(new Error('Timed out waiting for startup log')),
+          10_000
+        )
+        child.stdout.on('data', () => {
+          if (/Akkoord running at http/.test(stdout)) {
+            clearTimeout(timer)
+            resolve()
+          }
+        })
+        child.on('error', reject)
+      })
+
+      expect(existsSync(join(fakeHome, '.config', 'akkoord', 'runtime.sqlite'))).toBe(true)
+      expect(existsSync(join(fakeHome, '.config', 'hive'))).toBe(false)
+
+      child.kill('SIGTERM')
+      await new Promise<void>((resolve) => child.on('close', () => resolve()))
+    } finally {
+      rmSync(fakeHome, { force: true, recursive: true })
+    }
+  }, 15_000)
 })

@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useState } from 'react'
 
-const STORAGE_KEY = 'hive.workspace-sidebar.width'
+const STORAGE_KEY = 'akkoord.workspace-sidebar.width'
 export const WORKSPACE_SIDEBAR_MIN = 56
 export const WORKSPACE_SIDEBAR_MAX = 280
 const WORKSPACE_SIDEBAR_DEFAULT = 256

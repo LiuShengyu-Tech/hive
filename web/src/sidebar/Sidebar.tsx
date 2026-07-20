@@ -35,7 +35,7 @@ const workerSummary = (
   return t('sidebar.teamMemberCount', { count: workers.length })
 }
 
-const GITHUB_DISMISSED_KEY = 'hive.sidebar.githubDismissed'
+const GITHUB_DISMISSED_KEY = 'akkoord.sidebar.githubDismissed'
 
 const readGithubDismissed = (): boolean => {
   if (typeof window === 'undefined') return false

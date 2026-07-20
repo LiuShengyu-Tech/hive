@@ -1,6 +1,6 @@
 import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useState } from 'react'
 
-const DEFAULT_STORAGE_KEY = 'hive.worker-modal.width'
+const DEFAULT_STORAGE_KEY = 'akkoord.worker-modal.width'
 export const WORKER_MODAL_MIN = 480
 const WORKER_MODAL_DEFAULT_RATIO = 0.5
 

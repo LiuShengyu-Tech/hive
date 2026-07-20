@@ -114,7 +114,7 @@ export const resolveOpenTargetPlatform = (): OpenTargetPlatform => {
   return 'other'
 }
 
-export const PREFERRED_OPEN_TARGET_STORAGE_KEY = 'hive.openTarget.preferred'
+export const PREFERRED_OPEN_TARGET_STORAGE_KEY = 'akkoord.openTarget.preferred'
 
 const readPreferredOpenTargetRaw = (): string | null => {
   try {

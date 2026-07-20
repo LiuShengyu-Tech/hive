@@ -1,11 +1,12 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import { ArrowUp, ChevronDown, ChevronRight, Folder, X } from 'lucide-react'
+import { ArrowUp, ChevronDown, ChevronRight, Folder, MonitorSmartphone, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import type { CommandPreset } from '../api.js'
 import { useI18n } from '../i18n.js'
 import { FsEntryList } from './FsEntryList.js'
 import { FsSelectionPreview } from './FsSelectionPreview.js'
+import { FsTreeNav } from './FsTreeNav.js'
 import { buildBreadcrumbs } from './path-breadcrumbs.js'
 import { useFsBrowser } from './useFsBrowser.js'
 import { WorkspaceCommandPresetSelect } from './WorkspaceCommandPresetSelect.js'
@@ -18,15 +19,16 @@ type ServerBrowseDialogProps = {
   onClose: () => void
   onCommandPresetChange: (value: string) => void
   onCreate: (input: WorkspaceCreateInput) => void
+  onUseSystemPicker: () => void
   open: boolean
 }
 
 /**
- * Server-side filesystem browser dialog — the kanban-style "remote" picker.
- * Served via the `▸ Advanced: browse server filesystem` affordance on the
- * compact confirm dialog. The **default** workspace-add flow is the native
- * OS folder picker (`pickFolder()`); this surface exists for SSH / headless
- * runtime scenarios where no OS dialog is available.
+ * The default Add Workspace surface: an in-app 3-pane folder browser
+ * (locations tree, directory contents, selection + workspace fields). The
+ * native OS folder picker is available as an explicit secondary action
+ * ("Use system folder picker") for platforms where it's wired up — it is
+ * never invoked automatically.
  */
 export const ServerBrowseDialog = ({
   commandPresetError,
@@ -35,6 +37,7 @@ export const ServerBrowseDialog = ({
   onClose,
   onCommandPresetChange,
   onCreate,
+  onUseSystemPicker,
   open,
 }: ServerBrowseDialogProps) => {
   const { t } = useI18n()
@@ -104,9 +107,9 @@ export const ServerBrowseDialog = ({
         <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center p-4">
           <Dialog.Content
             data-testid="add-workspace-dialog"
-            className="dialog-scale-pop elev-2 pointer-events-auto flex w-[760px] max-w-[calc(100vw-32px)] flex-col rounded-lg border"
+            className="dialog-scale-pop elev-2 pointer-events-auto flex w-[920px] max-w-[calc(100vw-32px)] flex-col rounded-lg border"
             style={{
-              height: 'min(600px, calc(100vh - 64px))',
+              height: 'min(640px, calc(100vh - 64px))',
               background: 'var(--bg-elevated)',
               borderColor: 'var(--border-bright)',
             }}
@@ -185,8 +188,21 @@ export const ServerBrowseDialog = ({
               })}
             </nav>
 
-            <div className="flex min-h-0 flex-1">
-              <div className="flex min-h-0 flex-1 flex-col">
+            <div
+              className="flex min-h-0 flex-1 flex-col overflow-y-auto sm:flex-row sm:overflow-visible"
+              data-testid="fs-browse-columns"
+            >
+              <div
+                className="max-h-[160px] w-full shrink-0 overflow-y-auto border-b sm:h-auto sm:max-h-none sm:w-[190px] sm:overflow-visible sm:border-b-0 sm:border-r"
+                style={{ borderColor: 'var(--border)' }}
+              >
+                <FsTreeNav
+                  currentPath={browse.current_path}
+                  onNavigate={navigate}
+                  rootPath={browse.root_path}
+                />
+              </div>
+              <div className="flex min-h-[200px] flex-1 flex-col">
                 <FsEntryList
                   entries={browse.entries}
                   error={browse.ok ? null : browse.error}
@@ -197,7 +213,7 @@ export const ServerBrowseDialog = ({
                 />
               </div>
               <div
-                className="flex w-[280px] shrink-0 flex-col gap-3 border-l p-4"
+                className="flex w-full shrink-0 flex-col gap-3 border-t p-4 sm:w-[280px] sm:border-t-0 sm:border-l"
                 style={{ borderColor: 'var(--border)' }}
               >
                 <FsSelectionPreview
@@ -264,6 +280,16 @@ export const ServerBrowseDialog = ({
                     />
                   </label>
                 ) : null}
+                <button
+                  type="button"
+                  onClick={onUseSystemPicker}
+                  data-testid="add-workspace-system-picker"
+                  className="mt-1 flex items-center justify-center gap-1.5 rounded border px-2 py-1.5 text-left text-xs text-sec hover:bg-3 hover:text-pri"
+                  style={{ borderColor: 'var(--border)' }}
+                >
+                  <MonitorSmartphone size={12} aria-hidden />
+                  {t('workspace.browse.systemPicker')}
+                </button>
               </div>
             </div>
 

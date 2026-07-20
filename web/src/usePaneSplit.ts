@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-const STORAGE_KEY = 'hive.split.orch-pct'
+const STORAGE_KEY = 'akkoord.split.orch-pct'
 const MIN_PCT = 0.3
 const MAX_PCT = 0.78
 const DEFAULT_PCT = 0.6

@@ -22,7 +22,7 @@ const listen = async (server: ReturnType<typeof createServer>) =>
 const openSocketAndReadFirstMessage = async (url: string) =>
   await new Promise<{ message: string; socket: WebSocket }>((resolve, reject) => {
     const socket = new WebSocket(url, {
-      headers: { cookie: 'hive_ui_token=test-token' },
+      headers: { cookie: 'akkoord_ui_token=test-token' },
     })
     socket.once('message', (chunk) => resolve({ message: chunk.toString(), socket }))
     socket.once('error', reject)

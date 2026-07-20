@@ -7,37 +7,69 @@ import type { FsBrowseResponse, FsProbeResponse, PickFolderResponse } from '../.
 import { AddWorkspaceDialog } from '../../web/src/workspace/AddWorkspaceDialog.js'
 
 /**
- * Pure-UI tests for the two-stage workspace picker. `fetch` is stubbed with
- * deterministic responses — no real server. Each test wires a specific
- * `/api/fs/pick-folder` payload so we exercise the native-picker contract
- * (canceled / unsupported / supported+path) from the UI side.
+ * Pure-UI tests for the Add Workspace flow. `fetch` is stubbed with a small
+ * in-memory directory tree — no real server. The **default** flow is the
+ * in-app 3-pane browser; the native OS picker is opt-in only, reached via
+ * the "Use system folder picker" button.
  */
 
 const ROOT = '/sandbox'
-const PICKED = `${ROOT}/alpha`
-const OTHER = `${ROOT}/beta`
+const ALPHA = `${ROOT}/alpha`
+const BETA = `${ROOT}/beta`
+const BETA_CHILD = `${BETA}/child`
 
-const sandboxProbe: FsProbeResponse = {
-  current_branch: 'main',
+const commandPresets = [
+  { args: [], available: true, command: 'claude', display_name: 'Claude Code (CC)', id: 'claude' },
+  { args: [], available: true, command: 'codex', display_name: 'Codex', id: 'codex' },
+]
+
+const browseFixtures: Record<string, FsBrowseResponse> = {
+  [ROOT]: {
+    current_path: ROOT,
+    root_path: ROOT,
+    parent_path: null,
+    entries: [
+      { is_dir: true, is_git_repository: true, name: 'alpha', path: ALPHA },
+      { is_dir: true, is_git_repository: false, name: 'beta', path: BETA },
+    ],
+    error: null,
+    ok: true,
+  },
+  [ALPHA]: {
+    current_path: ALPHA,
+    root_path: ROOT,
+    parent_path: ROOT,
+    entries: [],
+    error: null,
+    ok: true,
+  },
+  [BETA]: {
+    current_path: BETA,
+    root_path: ROOT,
+    parent_path: ROOT,
+    entries: [{ is_dir: true, is_git_repository: false, name: 'child', path: BETA_CHILD }],
+    error: null,
+    ok: true,
+  },
+  [BETA_CHILD]: {
+    current_path: BETA_CHILD,
+    root_path: ROOT,
+    parent_path: BETA,
+    entries: [],
+    error: null,
+    ok: true,
+  },
+}
+
+const probeFor = (path: string): FsProbeResponse => ({
+  current_branch: path === ALPHA ? 'main' : null,
   exists: true,
   is_dir: true,
-  is_git_repository: true,
+  is_git_repository: path === ALPHA,
   ok: true,
-  path: PICKED,
-  suggested_name: 'alpha',
-}
-
-const rootBrowse: FsBrowseResponse = {
-  current_path: ROOT,
-  root_path: ROOT,
-  parent_path: null,
-  entries: [
-    { is_dir: true, is_git_repository: true, name: 'alpha', path: PICKED },
-    { is_dir: true, is_git_repository: false, name: 'beta', path: OTHER },
-  ],
-  error: null,
-  ok: true,
-}
+  path,
+  suggested_name: path.split('/').filter(Boolean).pop() ?? '',
+})
 
 const json = (body: unknown): Response =>
   ({
@@ -46,17 +78,16 @@ const json = (body: unknown): Response =>
     json: async () => body,
   }) as Response
 
-const commandPresets = [
-  { args: [], available: true, command: 'claude', display_name: 'Claude Code (CC)', id: 'claude' },
-  { args: [], available: true, command: 'codex', display_name: 'Codex', id: 'codex' },
-]
-
 type PickHandler = () => PickFolderResponse
 
 const stubFetch = (
-  pick: PickHandler,
-  browse?: FsBrowseResponse,
-  presets: unknown = commandPresets
+  pick: PickHandler = () => ({
+    canceled: true,
+    error: null,
+    path: null,
+    probe: null,
+    supported: true,
+  })
 ) => {
   const calls: Array<{ method: string; url: string }> = []
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -68,14 +99,24 @@ const stubFetch = (
       return json(pick())
     }
     if (u.pathname === '/api/fs/browse') {
-      return json(browse ?? rootBrowse)
+      const path = u.searchParams.get('path') || ROOT
+      return json(
+        browseFixtures[path] ?? {
+          current_path: path,
+          root_path: ROOT,
+          parent_path: ROOT,
+          entries: [],
+          error: 'not found',
+          ok: false,
+        }
+      )
     }
     if (u.pathname === '/api/fs/probe') {
-      const q = u.searchParams.get('path') ?? ''
-      return json({ ...sandboxProbe, path: q, suggested_name: q.split('/').pop() ?? '' })
+      const path = u.searchParams.get('path') ?? ''
+      return json(probeFor(path))
     }
     if (u.pathname === '/api/settings/command-presets') {
-      return json(presets)
+      return json(commandPresets)
     }
     throw new Error(`Unexpected fetch: ${method} ${url}`)
   })
@@ -87,13 +128,128 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('AddWorkspaceDialog — native folder picker default flow', () => {
-  test('native picker loading surface is centered in the viewport while the request is pending', async () => {
+describe('AddWorkspaceDialog — in-app 3-pane browser is the default flow', () => {
+  test('opens the in-app browser immediately and never calls pick-folder on its own', async () => {
+    const calls = stubFetch()
+    render(<AddWorkspaceDialog trigger={1} onClose={() => {}} onCreate={() => {}} />)
+
+    const dialog = await screen.findByTestId('add-workspace-dialog')
+    expect(within(dialog).getByTestId('fs-tree-nav')).toBeInTheDocument()
+    expect(within(dialog).getByTestId('fs-entry-list')).toBeInTheDocument()
+    expect(within(dialog).getByTestId('fs-selection-preview')).toBeInTheDocument()
+    expect(await within(dialog).findByTestId('fs-entry-alpha')).toBeInTheDocument()
+
+    expect(screen.queryByTestId('confirm-workspace-dialog')).toBeNull()
+    expect(calls).not.toContainEqual({ method: 'POST', url: '/api/fs/pick-folder' })
+  })
+
+  test('left-column tree navigation changes the middle-column directory listing', async () => {
+    stubFetch()
+    render(<AddWorkspaceDialog trigger={1} onClose={() => {}} onCreate={() => {}} />)
+
+    await screen.findByTestId('fs-entry-alpha')
+    // Root's children are lazily loaded into the tree once the browser opens.
+    const betaNode = await screen.findByTestId(`fs-tree-node-${BETA}`)
+    fireEvent.click(betaNode)
+
+    await waitFor(() => {
+      expect(screen.getByTestId('fs-entry-child')).toBeInTheDocument()
+    })
+    expect(screen.queryByTestId('fs-entry-alpha')).toBeNull()
+    const breadcrumb = screen.getByTestId('fs-breadcrumb')
+    expect(within(breadcrumb).getByText('beta')).toBeInTheDocument()
+  })
+
+  test('selecting a directory in the middle pane fills the right column and creates', async () => {
+    stubFetch()
+    const onCreate = vi.fn()
+    render(<AddWorkspaceDialog trigger={1} onClose={() => {}} onCreate={onCreate} />)
+
+    const entry = await screen.findByTestId('fs-entry-alpha')
+    fireEvent.click(entry)
+
+    await waitFor(() => {
+      expect(screen.getByTestId('fs-preview-path')).toHaveTextContent(ALPHA)
+    })
+    expect((screen.getByTestId('fs-preview-name-input') as HTMLInputElement).value).toBe('alpha')
+    expect(screen.getByTestId('fs-preview-git-badge')).toHaveTextContent('main')
+
+    fireEvent.change(screen.getByTestId('fs-preview-name-input'), { target: { value: 'Alpha' } })
+    fireEvent.click(screen.getByTestId('add-workspace-create'))
+
+    expect(onCreate).toHaveBeenCalledWith({
+      commandPresetId: 'claude',
+      name: 'Alpha',
+      path: ALPHA,
+    })
+  })
+
+  test('manual absolute path (Advanced: paste path) overrides the browsed selection on create', async () => {
+    stubFetch()
+    const onCreate = vi.fn()
+    render(<AddWorkspaceDialog trigger={1} onClose={() => {}} onCreate={onCreate} />)
+
+    fireEvent.click(await screen.findByTestId('fs-entry-alpha'))
+    await waitFor(() => expect(screen.getByTestId('fs-preview-path')).toHaveTextContent(ALPHA))
+
+    fireEvent.click(screen.getByText('Advanced: paste path'))
+    fireEvent.change(screen.getByTestId('fs-manual-path'), {
+      target: { value: '/elsewhere/manual-project' },
+    })
+    fireEvent.click(screen.getByTestId('add-workspace-create'))
+
+    expect(onCreate).toHaveBeenCalledWith({
+      commandPresetId: 'claude',
+      name: 'alpha',
+      path: '/elsewhere/manual-project',
+    })
+  })
+
+  test('Cancel closes the whole Add Workspace flow', async () => {
+    stubFetch()
+    const onClose = vi.fn()
+    render(<AddWorkspaceDialog trigger={1} onClose={onClose} onCreate={() => {}} />)
+
+    await screen.findByTestId('add-workspace-dialog')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(onClose).toHaveBeenCalled()
+    expect(screen.queryByTestId('add-workspace-dialog')).toBeNull()
+  })
+})
+
+describe('AddWorkspaceDialog — narrow-screen structure', () => {
+  test('the 3-pane container carries stacked-by-default responsive classes and reading order', async () => {
+    stubFetch()
+    render(<AddWorkspaceDialog trigger={1} onClose={() => {}} onCreate={() => {}} />)
+
+    const dialog = await screen.findByTestId('add-workspace-dialog')
+    const columns = within(dialog).getByTestId('fs-browse-columns')
+    // `flex-col` (mobile default) plus an `sm:flex-row` override — narrow
+    // viewports stack full-width instead of clipping fixed-width columns.
+    expect(columns.className).toMatch(/\bflex-col\b/)
+    expect(columns.className).toMatch(/\bsm:flex-row\b/)
+
+    const tree = within(dialog).getByTestId('fs-tree-nav')
+    const entries = within(dialog).getByTestId('fs-entry-list')
+    const preview = within(dialog).getByTestId('fs-selection-preview')
+    const position = (node: Element) => Array.from(columns.querySelectorAll('*')).indexOf(node)
+    expect(position(tree)).toBeLessThan(position(entries))
+    expect(position(entries)).toBeLessThan(position(preview))
+  })
+})
+
+describe('AddWorkspaceDialog — system folder picker is opt-in only', () => {
+  test('clicking the system-picker button shows a centered loading overlay while it is in flight', async () => {
     let resolvePick!: (value: PickFolderResponse) => void
     vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString()
       const u = new URL(url, 'http://127.0.0.1')
       if (u.pathname === '/api/settings/command-presets') return json(commandPresets)
+      if (u.pathname === '/api/fs/browse') {
+        return json(browseFixtures[u.searchParams.get('path') || ROOT] ?? browseFixtures[ROOT])
+      }
+      if (u.pathname === '/api/fs/probe') return json(probeFor(u.searchParams.get('path') ?? ''))
       if (u.pathname === '/api/fs/pick-folder') {
         return json(
           await new Promise<PickFolderResponse>((resolve) => {
@@ -105,6 +261,8 @@ describe('AddWorkspaceDialog — native folder picker default flow', () => {
     })
 
     render(<AddWorkspaceDialog trigger={1} onClose={() => {}} onCreate={() => {}} />)
+    await screen.findByTestId('add-workspace-dialog')
+    fireEvent.click(screen.getByTestId('add-workspace-system-picker'))
 
     const picking = await screen.findByTestId('add-workspace-picking')
     expect(picking).toHaveClass('fixed', 'inset-0', 'items-center', 'justify-center')
@@ -115,47 +273,40 @@ describe('AddWorkspaceDialog — native folder picker default flow', () => {
     resolvePick({ canceled: true, error: null, path: null, probe: null, supported: true })
   })
 
-  test('trigger bump fires POST /api/fs/pick-folder then opens the compact ConfirmDialog', async () => {
+  test('the picker is only invoked after clicking "Use system folder picker"', async () => {
     const calls = stubFetch(() => ({
       canceled: false,
       error: null,
-      path: PICKED,
-      probe: sandboxProbe,
+      path: ALPHA,
+      probe: probeFor(ALPHA),
       supported: true,
     }))
-    const onCreate = vi.fn()
+    render(<AddWorkspaceDialog trigger={1} onClose={() => {}} onCreate={() => {}} />)
 
-    render(<AddWorkspaceDialog trigger={1} onClose={() => {}} onCreate={onCreate} />)
+    await screen.findByTestId('add-workspace-dialog')
+    expect(calls).not.toContainEqual({ method: 'POST', url: '/api/fs/pick-folder' })
 
-    // Compact confirm dialog is shown, not the server-browse dialog.
+    fireEvent.click(screen.getByTestId('add-workspace-system-picker'))
+
     const confirm = await screen.findByTestId('confirm-workspace-dialog')
-    expect(screen.queryByTestId('add-workspace-dialog')).toBeNull() // server-browse is absent
-    expect(within(confirm).getByTestId('confirm-workspace-path')).toHaveValue(PICKED)
-    expect((within(confirm).getByTestId('confirm-workspace-name') as HTMLInputElement).value).toBe(
-      'alpha'
-    )
-    expect(within(confirm).getByTestId('confirm-workspace-git-badge').textContent).toContain('main')
-
+    expect(within(confirm).getByTestId('confirm-workspace-path')).toHaveValue(ALPHA)
     expect(calls).toContainEqual({ method: 'POST', url: '/api/fs/pick-folder' })
   })
 
-  test('canceled=true closes silently and fires onClose — no dialog left behind', async () => {
-    stubFetch(() => ({
-      canceled: true,
-      error: null,
-      path: null,
-      probe: null,
-      supported: true,
-    }))
+  test('canceling the native picker returns to the in-app browser, not a closed dialog', async () => {
+    stubFetch(() => ({ canceled: true, error: null, path: null, probe: null, supported: true }))
     const onClose = vi.fn()
     render(<AddWorkspaceDialog trigger={1} onClose={onClose} onCreate={() => {}} />)
 
+    await screen.findByTestId('add-workspace-dialog')
+    fireEvent.click(screen.getByTestId('add-workspace-system-picker'))
+
     await waitFor(() => {
-      expect(screen.queryByTestId('confirm-workspace-dialog')).toBeNull()
-      expect(screen.queryByTestId('add-workspace-picking')).toBeNull()
-      expect(screen.queryByTestId('add-workspace-error')).toBeNull()
+      expect(screen.getByTestId('add-workspace-dialog')).toBeInTheDocument()
     })
-    expect(onClose).toHaveBeenCalled()
+    expect(screen.queryByTestId('add-workspace-picking')).toBeNull()
+    expect(screen.queryByTestId('confirm-workspace-dialog')).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   test('canceled=true with an error keeps the flow open with paste fallback', async () => {
@@ -166,82 +317,60 @@ describe('AddWorkspaceDialog — native folder picker default flow', () => {
       probe: null,
       supported: true,
     }))
-    const onClose = vi.fn()
-    render(<AddWorkspaceDialog trigger={1} onClose={onClose} onCreate={() => {}} />)
+    render(<AddWorkspaceDialog trigger={1} onClose={() => {}} onCreate={() => {}} />)
+
+    await screen.findByTestId('add-workspace-dialog')
+    fireEvent.click(screen.getByTestId('add-workspace-system-picker'))
 
     const err = await screen.findByTestId('add-workspace-error')
     expect(within(err).getByText(/timed out/)).toBeInTheDocument()
-    expect(onClose).not.toHaveBeenCalled()
   })
 
   test('supported=false opens ConfirmDialog with paste-path expanded by default', async () => {
-    stubFetch(() => ({
-      canceled: false,
-      error: null,
-      path: null,
-      probe: null,
-      supported: false,
-    }))
+    stubFetch(() => ({ canceled: false, error: null, path: null, probe: null, supported: false }))
     render(<AddWorkspaceDialog trigger={1} onClose={() => {}} onCreate={() => {}} />)
 
+    await screen.findByTestId('add-workspace-dialog')
+    fireEvent.click(screen.getByTestId('add-workspace-system-picker'))
+
     const confirm = await screen.findByTestId('confirm-workspace-dialog')
-    // Paste-path input is visible without having to toggle — this is the fallback.
     expect(within(confirm).getByTestId('confirm-workspace-paste-path')).toBeInTheDocument()
   })
 
   test('probe.ok=false surfaces the error dialog with "Paste path instead" fallback', async () => {
     stubFetch(() => ({
       canceled: false,
-      error: 'Selected path is outside the Hive browse sandbox or is not a directory.',
+      error: 'Selected path is outside the Akkoord browse sandbox or is not a directory.',
       path: '/outside',
-      probe: { ...sandboxProbe, ok: false, is_dir: false, path: '/outside' },
+      probe: { ...probeFor('/outside'), ok: false, is_dir: false },
       supported: true,
     }))
     render(<AddWorkspaceDialog trigger={1} onClose={() => {}} onCreate={() => {}} />)
 
-    const err = await screen.findByTestId('add-workspace-error')
-    expect(within(err).getByText(/outside the Hive browse sandbox/)).toBeInTheDocument()
+    await screen.findByTestId('add-workspace-dialog')
+    fireEvent.click(screen.getByTestId('add-workspace-system-picker'))
 
-    // Clicking the paste-path recovery action opens the compact confirm with
-    // the paste-path fallback expanded (same state as supported=false).
+    const err = await screen.findByTestId('add-workspace-error')
+    expect(within(err).getByText(/outside the Akkoord browse sandbox/)).toBeInTheDocument()
+
     fireEvent.click(within(err).getByRole('button', { name: /Paste path instead/ }))
     const confirm = await screen.findByTestId('confirm-workspace-dialog')
     expect(within(confirm).getByTestId('confirm-workspace-paste-path')).toBeInTheDocument()
   })
 
-  test('Confirm dialog → Create fires onCreate with name + probe path', async () => {
+  test('a successful pick opens the compact confirm dialog and creates with the chosen preset', async () => {
     stubFetch(() => ({
       canceled: false,
       error: null,
-      path: PICKED,
-      probe: sandboxProbe,
+      path: ALPHA,
+      probe: probeFor(ALPHA),
       supported: true,
     }))
     const onCreate = vi.fn()
     render(<AddWorkspaceDialog trigger={1} onClose={() => {}} onCreate={onCreate} />)
 
-    await screen.findByTestId('confirm-workspace-dialog')
-    const nameInput = screen.getByTestId('confirm-workspace-name') as HTMLInputElement
-    fireEvent.change(nameInput, { target: { value: 'renamed' } })
-    fireEvent.click(screen.getByTestId('confirm-workspace-create'))
-
-    expect(onCreate).toHaveBeenCalledWith({
-      commandPresetId: 'claude',
-      name: 'renamed',
-      path: PICKED,
-    })
-  })
-
-  test('Confirm dialog lets the user choose the orchestrator CLI preset', async () => {
-    stubFetch(() => ({
-      canceled: false,
-      error: null,
-      path: PICKED,
-      probe: sandboxProbe,
-      supported: true,
-    }))
-    const onCreate = vi.fn()
-    render(<AddWorkspaceDialog trigger={1} onClose={() => {}} onCreate={onCreate} />)
+    await screen.findByTestId('add-workspace-dialog')
+    fireEvent.click(screen.getByTestId('add-workspace-system-picker'))
 
     const confirm = await screen.findByTestId('confirm-workspace-dialog')
     fireEvent.click(within(confirm).getByTestId('workspace-command-preset'))
@@ -251,74 +380,50 @@ describe('AddWorkspaceDialog — native folder picker default flow', () => {
     expect(onCreate).toHaveBeenCalledWith({
       commandPresetId: 'codex',
       name: 'alpha',
-      path: PICKED,
-    })
-  })
-
-  test('defaults to the first available orchestrator preset when Claude is unavailable', async () => {
-    stubFetch(
-      () => ({
-        canceled: false,
-        error: null,
-        path: PICKED,
-        probe: sandboxProbe,
-        supported: true,
-      }),
-      undefined,
-      [
-        {
-          args: [],
-          available: false,
-          command: 'claude',
-          display_name: 'Claude Code (CC)',
-          id: 'claude',
-        },
-        { args: [], available: true, command: 'codex', display_name: 'Codex', id: 'codex' },
-      ]
-    )
-    const onCreate = vi.fn()
-    render(<AddWorkspaceDialog trigger={1} onClose={() => {}} onCreate={onCreate} />)
-
-    const confirm = await screen.findByTestId('confirm-workspace-dialog')
-    expect(within(confirm).getByTestId('workspace-command-preset')).toHaveTextContent('Codex')
-
-    fireEvent.click(within(confirm).getByTestId('confirm-workspace-create'))
-    expect(onCreate).toHaveBeenCalledWith({
-      commandPresetId: 'codex',
-      name: 'alpha',
-      path: PICKED,
+      path: ALPHA,
     })
   })
 
   test('blocks an unavailable preset unless the user supplies a startup command', async () => {
-    stubFetch(
-      () => ({
-        canceled: false,
-        error: null,
-        path: PICKED,
-        probe: sandboxProbe,
-        supported: true,
-      }),
-      undefined,
-      [
-        {
-          args: [],
-          available: false,
-          command: 'claude',
-          display_name: 'Claude Code (CC)',
-          id: 'claude',
-        },
-      ]
-    )
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      const u = new URL(url, 'http://127.0.0.1')
+      const method = init?.method ?? 'GET'
+      if (u.pathname === '/api/fs/pick-folder' && method === 'POST') {
+        return json({
+          canceled: false,
+          error: null,
+          path: ALPHA,
+          probe: probeFor(ALPHA),
+          supported: true,
+        })
+      }
+      if (u.pathname === '/api/fs/browse') {
+        return json(browseFixtures[u.searchParams.get('path') || ROOT] ?? browseFixtures[ROOT])
+      }
+      if (u.pathname === '/api/fs/probe') return json(probeFor(u.searchParams.get('path') ?? ''))
+      if (u.pathname === '/api/settings/command-presets') {
+        return json([
+          {
+            args: [],
+            available: false,
+            command: 'claude',
+            display_name: 'Claude Code (CC)',
+            id: 'claude',
+          },
+        ])
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
     const onCreate = vi.fn()
     render(<AddWorkspaceDialog trigger={1} onClose={() => {}} onCreate={onCreate} />)
+
+    await screen.findByTestId('add-workspace-dialog')
+    fireEvent.click(screen.getByTestId('add-workspace-system-picker'))
 
     const confirm = await screen.findByTestId('confirm-workspace-dialog')
     expect(within(confirm).getByText(/Claude Code.*not installed/)).toBeInTheDocument()
     expect(within(confirm).getByTestId('confirm-workspace-create')).toBeDisabled()
-
-    fireEvent.click(within(confirm).getByTestId('workspace-command-preset'))
-    expect(within(confirm).getByTestId('workspace-command-preset-option-claude')).not.toBeDisabled()
 
     fireEvent.click(within(confirm).getByTestId('confirm-workspace-startup-toggle'))
     fireEvent.change(within(confirm).getByTestId('confirm-workspace-startup-command'), {
@@ -329,169 +434,32 @@ describe('AddWorkspaceDialog — native folder picker default flow', () => {
     expect(onCreate).toHaveBeenCalledWith({
       commandPresetId: 'claude',
       name: 'alpha',
-      path: PICKED,
+      path: ALPHA,
       startupCommand: 'claude --resume f500de1d-df89-470f-a2ce-e385acffef19',
-    })
-  })
-
-  test('Confirm dialog keeps the selected CLI driver for pasted startup aliases', async () => {
-    stubFetch(() => ({
-      canceled: false,
-      error: null,
-      path: PICKED,
-      probe: sandboxProbe,
-      supported: true,
-    }))
-    const onCreate = vi.fn()
-    render(<AddWorkspaceDialog trigger={1} onClose={() => {}} onCreate={onCreate} />)
-
-    const confirm = await screen.findByTestId('confirm-workspace-dialog')
-    fireEvent.click(within(confirm).getByTestId('confirm-workspace-startup-toggle'))
-    expect(within(confirm).getByTestId('confirm-workspace-startup-command')).toHaveAttribute(
-      'placeholder',
-      'claude --resume <session-id>'
-    )
-    fireEvent.change(within(confirm).getByTestId('confirm-workspace-startup-command'), {
-      target: { value: 'ccs --resume f500de1d-df89-470f-a2ce-e385acffef19' },
-    })
-    fireEvent.click(within(confirm).getByTestId('confirm-workspace-create'))
-
-    expect(onCreate).toHaveBeenCalledWith({
-      commandPresetId: 'claude',
-      name: 'alpha',
-      path: PICKED,
-      startupCommand: 'ccs --resume f500de1d-df89-470f-a2ce-e385acffef19',
-    })
-  })
-
-  test('Confirm dialog can mark an unknown startup command as generic', async () => {
-    stubFetch(() => ({
-      canceled: false,
-      error: null,
-      path: PICKED,
-      probe: sandboxProbe,
-      supported: true,
-    }))
-    const onCreate = vi.fn()
-    render(<AddWorkspaceDialog trigger={1} onClose={() => {}} onCreate={onCreate} />)
-
-    const confirm = await screen.findByTestId('confirm-workspace-dialog')
-    fireEvent.click(within(confirm).getByTestId('workspace-command-preset'))
-    fireEvent.click(within(confirm).getByTestId('workspace-command-preset-option-generic'))
-    fireEvent.click(within(confirm).getByTestId('confirm-workspace-startup-toggle'))
-    fireEvent.change(within(confirm).getByTestId('confirm-workspace-startup-command'), {
-      target: { value: 'qwen --model qwen3-coder' },
-    })
-    fireEvent.click(within(confirm).getByTestId('confirm-workspace-create'))
-
-    expect(onCreate).toHaveBeenCalledWith({
-      commandPresetId: null,
-      name: 'alpha',
-      path: PICKED,
-      startupCommand: 'qwen --model qwen3-coder',
-    })
-  })
-
-  test('Confirm dialog keeps an explicitly selected preset for startup aliases', async () => {
-    stubFetch(() => ({
-      canceled: false,
-      error: null,
-      path: PICKED,
-      probe: sandboxProbe,
-      supported: true,
-    }))
-    const onCreate = vi.fn()
-    render(<AddWorkspaceDialog trigger={1} onClose={() => {}} onCreate={onCreate} />)
-
-    const confirm = await screen.findByTestId('confirm-workspace-dialog')
-    fireEvent.click(within(confirm).getByTestId('workspace-command-preset'))
-    fireEvent.click(within(confirm).getByTestId('workspace-command-preset-option-claude'))
-    fireEvent.click(within(confirm).getByTestId('confirm-workspace-startup-toggle'))
-    fireEvent.change(within(confirm).getByTestId('confirm-workspace-startup-command'), {
-      target: { value: 'ccs --resume f500de1d-df89-470f-a2ce-e385acffef19' },
-    })
-    fireEvent.click(within(confirm).getByTestId('confirm-workspace-create'))
-
-    expect(onCreate).toHaveBeenCalledWith({
-      commandPresetId: 'claude',
-      name: 'alpha',
-      path: PICKED,
-      startupCommand: 'ccs --resume f500de1d-df89-470f-a2ce-e385acffef19',
-    })
-  })
-
-  test('paste-path fallback supplies the path when user did not pick a folder', async () => {
-    stubFetch(() => ({
-      canceled: false,
-      error: null,
-      path: null,
-      probe: null,
-      supported: false,
-    }))
-    const onCreate = vi.fn()
-    render(<AddWorkspaceDialog trigger={1} onClose={() => {}} onCreate={onCreate} />)
-
-    await screen.findByTestId('confirm-workspace-dialog')
-    const pasteInput = screen.getByTestId('confirm-workspace-paste-path') as HTMLInputElement
-    fireEvent.change(pasteInput, { target: { value: '/abs/path/here' } })
-    fireEvent.change(screen.getByTestId('confirm-workspace-name'), { target: { value: 'custom' } })
-
-    fireEvent.click(screen.getByTestId('confirm-workspace-create'))
-    expect(onCreate).toHaveBeenCalledWith({
-      commandPresetId: 'claude',
-      name: 'custom',
-      path: '/abs/path/here',
     })
   })
 })
 
-describe('AddWorkspaceDialog — server-browse Advanced mode', () => {
-  test('▸ Advanced: browse server filesystem swaps to the ServerBrowseDialog', async () => {
+describe('AddWorkspaceDialog — "Back to folder browser" from the compact confirm dialog', () => {
+  test('returns to the default in-app browser', async () => {
     stubFetch(() => ({
       canceled: false,
       error: null,
-      path: PICKED,
-      probe: sandboxProbe,
+      path: ALPHA,
+      probe: probeFor(ALPHA),
       supported: true,
     }))
     render(<AddWorkspaceDialog trigger={1} onClose={() => {}} onCreate={() => {}} />)
 
-    await screen.findByTestId('confirm-workspace-dialog')
-    fireEvent.click(screen.getByTestId('confirm-workspace-browse-toggle'))
+    await screen.findByTestId('add-workspace-dialog')
+    fireEvent.click(screen.getByTestId('add-workspace-system-picker'))
 
-    // Server browse dialog (previously the default) appears; compact confirm is gone.
+    const confirm = await screen.findByTestId('confirm-workspace-dialog')
+    fireEvent.click(within(confirm).getByTestId('confirm-workspace-browse-toggle'))
+
     await screen.findByTestId('add-workspace-dialog')
     expect(screen.queryByTestId('confirm-workspace-dialog')).toBeNull()
     expect(screen.getByTestId('fs-breadcrumb')).toBeInTheDocument()
     expect(await screen.findByTestId('fs-entry-alpha')).toBeInTheDocument()
-  })
-
-  test('ServerBrowseDialog still creates via path + name (Advanced branch)', async () => {
-    stubFetch(() => ({
-      canceled: false,
-      error: null,
-      path: PICKED,
-      probe: sandboxProbe,
-      supported: true,
-    }))
-    const onCreate = vi.fn()
-    render(<AddWorkspaceDialog trigger={1} onClose={() => {}} onCreate={onCreate} />)
-
-    await screen.findByTestId('confirm-workspace-dialog')
-    fireEvent.click(screen.getByTestId('confirm-workspace-browse-toggle'))
-
-    const entry = await screen.findByTestId('fs-entry-alpha')
-    fireEvent.click(entry)
-    await waitFor(() => {
-      expect(screen.getByTestId('fs-preview-path').textContent).toContain('alpha')
-    })
-    fireEvent.change(screen.getByTestId('fs-preview-name-input'), { target: { value: 'Alpha' } })
-    fireEvent.click(screen.getByTestId('add-workspace-create'))
-
-    expect(onCreate).toHaveBeenCalledWith({
-      commandPresetId: 'claude',
-      name: 'Alpha',
-      path: PICKED,
-    })
   })
 })

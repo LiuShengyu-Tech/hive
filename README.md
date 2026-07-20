@@ -2,7 +2,14 @@
   <img src="./assets/logo.png" width="120" alt="Hive logo" />
 </p>
 
-# Hive
+# Akkoord
+
+> Akkoord is a source-available fork of [Hive](https://github.com/tt-a1i/hive)
+> by tt-a1i. It runs isolated from an official Hive install (its own CLI bin,
+> data directory, port, and browser storage) while staying compatible with
+> Hive's underlying runtime protocol. Akkoord is licensed under BUSL-1.1 and
+> converts to Apache-2.0 on 2030-05-16 per [LICENSE.BSL](LICENSE.BSL); all
+> upstream links, license, and copyright below remain Hive's.
 
 <p align="center">
   <img src="./assets/hive-hero.png" alt="Hive local-first multi-agent collaboration workspace hero image" />
@@ -93,49 +100,57 @@ one draft, and one verify every command and file reference.
 
 ## Try the demo first
 
-Don't have an agent CLI installed yet? Run `hive`, open the printed URL, and
-click **Try Demo** in the first-run wizard. You get a fully client-side
-preview — fake orchestrator + two workers, prerecorded scrollback, a
-prefilled task list — without touching the server or any real CLI agent.
-Useful for deciding whether to install a real CLI.
+Don't have an agent CLI installed yet? Start Akkoord (see Quick Start below),
+open the printed URL, and click **Try Demo** in the first-run wizard. You get
+a fully client-side preview — fake orchestrator + two workers, prerecorded
+scrollback, a prefilled task list — without touching the server or any real
+CLI agent. Useful for deciding whether to install a real CLI.
 
 ## Quick Start
 
 Prerequisites:
 
-- Node.js 22 or newer.
+- Node.js 22 or newer, and pnpm.
 - At least one supported agent CLI installed, authenticated, and available on
   `PATH`.
 
-Install and start Hive:
+Akkoord has not been published to npm yet. Run it from a checkout of this
+repository:
+
+```bash
+pnpm install
+pnpm dev
+```
+
+This starts the local runtime (`127.0.0.1:4010`) and the Vite dev server
+together. Open the **Local** URL the terminal prints (usually
+`http://127.0.0.1:5180/`) to use Akkoord. If `pnpm install` reports
+native-binary build issues for `node-pty`, `better-sqlite3`, or `esbuild`,
+see Troubleshooting below.
+
+To update, pull the latest commit and reinstall:
+
+```bash
+git pull
+pnpm install
+```
+
+### Official upstream Hive (optional)
+
+The steps above run this fork from source. If you want the officially
+published, npm-distributed **Hive** project instead of Akkoord, follow
+upstream's own install flow — this installs and runs `hive`, not `akkoord`:
 
 ```bash
 npm install -g @tt-a1i/hive
 hive
 ```
 
-If npm prints `npm warn allow-scripts` or `prebuild-install@7.1.3 deprecated`
-during install, first check whether the command ends with `added ... packages`.
-Those warnings usually come from npm's install-script review plus native
-binary setup for `node-pty`, `better-sqlite3`, and `esbuild`; they do not mean
-Hive failed to install. The troubleshooting section below breaks them down.
-
 Open the printed local URL, usually `http://127.0.0.1:3000/`. Use
-`hive --port 4010` when you need a specific local port.
-
-To upgrade in place:
-
-```bash
-hive update
-```
-
-`hive update` runs `npm install -g @tt-a1i/hive@latest` in place. Restart any
-in-flight Hive process to pick up the new version. If you installed Hive with
-pnpm or yarn, upgrade through the same package manager — otherwise the new
-npm copy will shadow your existing install.
-
-If your npm mirror has not synced the latest release yet, use the official
-registry directly:
+`hive --port 4010` when you need a specific local port. To upgrade in place,
+run `hive update`, which runs `npm install -g @tt-a1i/hive@latest`. If your
+npm mirror has not synced the latest release yet, use the official registry
+directly:
 
 ```bash
 npm install -g @tt-a1i/hive@latest --registry=https://registry.npmjs.org
