@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'vitest'
 
-import { parseCancelArgs, parseReportArgs } from '../../src/cli/team.js'
+import {
+  parseCancelArgs,
+  parseProgressArgs,
+  parseReplyArgs,
+  parseReportArgs,
+} from '../../src/cli/team.js'
 
 describe('parseReportArgs', () => {
   test('accepts the legacy positional-first form', () => {
@@ -204,5 +209,200 @@ describe('parseCancelArgs', () => {
       return
     }
     throw new Error('expected parseCancelArgs to throw')
+  })
+})
+
+describe('parseReplyArgs', () => {
+  test('accepts a positional text argument', () => {
+    expect(parseReplyArgs(['All done, see the summary above.'])).toEqual({
+      result: 'All done, see the summary above.',
+      useStdin: false,
+    })
+  })
+
+  test('--stdin marks the body as deferred to stdin and leaves result null', () => {
+    expect(parseReplyArgs(['--stdin'])).toEqual({ result: null, useStdin: true })
+  })
+
+  test('--stdin combined with a positional is rejected', () => {
+    try {
+      parseReplyArgs(['done', '--stdin'])
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      expect(message).toContain('--stdin is mutually exclusive with a positional argument')
+      expect(message).toContain('Usage: team reply')
+      return
+    }
+    throw new Error('expected parseReplyArgs to throw')
+  })
+
+  test('missing positional text hints at --stdin', () => {
+    try {
+      parseReplyArgs([])
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      expect(message).toContain('Missing <text>')
+      expect(message).toContain('--stdin to read it from stdin')
+      expect(message).toContain('Usage: team reply')
+      return
+    }
+    throw new Error('expected parseReplyArgs to throw')
+  })
+
+  test('unknown flag is rejected', () => {
+    try {
+      parseReplyArgs(['done', '--dispatch', 'abc'])
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      expect(message).toContain('Unknown argument: --dispatch')
+      expect(message).toContain('Usage: team reply')
+      return
+    }
+    throw new Error('expected parseReplyArgs to throw')
+  })
+
+  test('multiple positional texts are rejected', () => {
+    try {
+      parseReplyArgs(['first', 'second'])
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      expect(message).toContain('Expected at most one text positional, got 2')
+      expect(message).toContain('"first"')
+      expect(message).toContain('"second"')
+      expect(message).toContain('Usage: team reply')
+      return
+    }
+    throw new Error('expected parseReplyArgs to throw')
+  })
+
+  test('--start with no text is valid (empty first chunk)', () => {
+    expect(parseReplyArgs(['--start'])).toEqual({
+      replyId: undefined,
+      result: null,
+      segment: 'start',
+      useStdin: false,
+    })
+  })
+
+  test('--start accepts an initial chunk of text', () => {
+    expect(parseReplyArgs(['--start', 'Here is'])).toEqual({
+      replyId: undefined,
+      result: 'Here is',
+      segment: 'start',
+      useStdin: false,
+    })
+  })
+
+  test('--append requires a reply-id and accepts a chunk', () => {
+    expect(parseReplyArgs(['--append', 'reply-1', ' the plan.'])).toEqual({
+      replyId: 'reply-1',
+      result: ' the plan.',
+      segment: 'append',
+      useStdin: false,
+    })
+  })
+
+  test('--complete requires a reply-id and allows an empty final chunk', () => {
+    expect(parseReplyArgs(['--complete', 'reply-1'])).toEqual({
+      replyId: 'reply-1',
+      result: null,
+      segment: 'complete',
+      useStdin: false,
+    })
+  })
+
+  test('--append without a reply-id value is rejected', () => {
+    try {
+      parseReplyArgs(['--append'])
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      expect(message).toContain('--append requires a <reply-id> value')
+      return
+    }
+    throw new Error('expected parseReplyArgs to throw')
+  })
+
+  test('combining --start and --complete is rejected', () => {
+    try {
+      parseReplyArgs(['--start', '--complete', 'reply-1'])
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      expect(message).toContain('Only one of --start / --append / --complete may be used')
+      return
+    }
+    throw new Error('expected parseReplyArgs to throw')
+  })
+
+  test('--append works with --stdin instead of a positional chunk', () => {
+    expect(parseReplyArgs(['--append', 'reply-1', '--stdin'])).toEqual({
+      replyId: 'reply-1',
+      result: null,
+      segment: 'append',
+      useStdin: true,
+    })
+  })
+})
+
+describe('parseProgressArgs', () => {
+  test('accepts a positional label argument', () => {
+    expect(parseProgressArgs(['Analyzing the request'])).toEqual({
+      label: 'Analyzing the request',
+      useStdin: false,
+    })
+  })
+
+  test('--stdin marks the label as deferred to stdin and leaves label null', () => {
+    expect(parseProgressArgs(['--stdin'])).toEqual({ label: null, useStdin: true })
+  })
+
+  test('--stdin combined with a positional is rejected', () => {
+    try {
+      parseProgressArgs(['done', '--stdin'])
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      expect(message).toContain('--stdin is mutually exclusive with a positional argument')
+      expect(message).toContain('Usage: team progress')
+      return
+    }
+    throw new Error('expected parseProgressArgs to throw')
+  })
+
+  test('missing positional label hints at --stdin', () => {
+    try {
+      parseProgressArgs([])
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      expect(message).toContain('Missing <public-label>')
+      expect(message).toContain('--stdin to read it from stdin')
+      expect(message).toContain('Usage: team progress')
+      return
+    }
+    throw new Error('expected parseProgressArgs to throw')
+  })
+
+  test('unknown flag is rejected', () => {
+    try {
+      parseProgressArgs(['done', '--dispatch', 'abc'])
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      expect(message).toContain('Unknown argument: --dispatch')
+      expect(message).toContain('Usage: team progress')
+      return
+    }
+    throw new Error('expected parseProgressArgs to throw')
+  })
+
+  test('multiple positional labels are rejected', () => {
+    try {
+      parseProgressArgs(['first', 'second'])
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      expect(message).toContain('Expected exactly one <public-label> positional, got 2')
+      expect(message).toContain('"first"')
+      expect(message).toContain('"second"')
+      expect(message).toContain('Usage: team progress')
+      return
+    }
+    throw new Error('expected parseProgressArgs to throw')
   })
 })

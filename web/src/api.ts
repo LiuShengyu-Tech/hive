@@ -659,12 +659,14 @@ export const openWorkspaceInEditor = async (
 }
 
 export type ChatActivityDispatchState = 'queued' | 'submitted' | 'reported' | 'cancelled'
+export type ChatActivityReplyStreamState = 'streaming' | 'complete'
 
 /**
- * Redacted chat/activity feed entries. Only `user_input` carries a `text`
- * body — agent-to-agent send/report/status/cancel events are intentionally
- * reduced to from/to/state/time so the console never renders internal
- * dispatch or report bodies, role prompts, or PTY-injected text.
+ * Redacted chat/activity feed entries. Only `user_input`, `orchestrator_reply`,
+ * and `orchestrator_reply_stream` carry a `text` body — agent-to-agent
+ * send/report/status/cancel events are intentionally reduced to
+ * from/to/state/time so the console never renders internal dispatch or
+ * report bodies, role prompts, or PTY-injected text.
  */
 export type ChatActivityEntry =
   | {
@@ -674,6 +676,31 @@ export type ChatActivityEntry =
       fromAgentId: string | null
       text: string
       toAgentId: string | null
+    }
+  | {
+      kind: 'orchestrator_reply'
+      id: string
+      createdAt: number
+      fromAgentId: string | null
+      text: string
+    }
+  | {
+      kind: 'orchestrator_reply_stream'
+      id: string
+      createdAt: number
+      fromAgentId: string | null
+      state: ChatActivityReplyStreamState
+      text: string
+      updatedAt: number
+    }
+  | {
+      /** A deliberately redacted, public coordination milestone. */
+      kind: 'orchestrator_progress'
+      id: string
+      createdAt: number
+      fromAgentId: string | null
+      label: string
+      updatedAt: number
     }
   | {
       kind: 'agent_status'
@@ -691,18 +718,25 @@ export type ChatActivityEntry =
       updatedAt: number
     }
 
-interface ChatActivityEntryPayload {
+export interface ChatActivityEntryPayload {
   created_at: number
   from_agent_id: string | null
   id: string
-  kind: 'user_input' | 'agent_status' | 'dispatch'
-  state?: ChatActivityDispatchState
+  kind:
+    | 'user_input'
+    | 'orchestrator_reply'
+    | 'orchestrator_reply_stream'
+    | 'orchestrator_progress'
+    | 'agent_status'
+    | 'dispatch'
+  state?: ChatActivityDispatchState | ChatActivityReplyStreamState
+  label?: string
   text?: string
   to_agent_id?: string | null
   updated_at?: number
 }
 
-const fromChatActivityPayload = (payload: ChatActivityEntryPayload): ChatActivityEntry => {
+export const fromChatActivityPayload = (payload: ChatActivityEntryPayload): ChatActivityEntry => {
   if (payload.kind === 'user_input') {
     return {
       kind: 'user_input',
@@ -711,6 +745,39 @@ const fromChatActivityPayload = (payload: ChatActivityEntryPayload): ChatActivit
       id: payload.id,
       text: payload.text ?? '',
       toAgentId: payload.to_agent_id ?? null,
+    }
+  }
+  if (payload.kind === 'orchestrator_reply') {
+    return {
+      kind: 'orchestrator_reply',
+      createdAt: payload.created_at,
+      fromAgentId: payload.from_agent_id,
+      id: payload.id,
+      text: payload.text ?? '',
+    }
+  }
+  if (payload.kind === 'orchestrator_reply_stream') {
+    return {
+      kind: 'orchestrator_reply_stream',
+      createdAt: payload.created_at,
+      fromAgentId: payload.from_agent_id,
+      id: payload.id,
+      state: payload.state === 'complete' ? 'complete' : 'streaming',
+      text: payload.text ?? '',
+      updatedAt: payload.updated_at ?? payload.created_at,
+    }
+  }
+  if (payload.kind === 'orchestrator_progress') {
+    return {
+      kind: 'orchestrator_progress',
+      createdAt: payload.created_at,
+      fromAgentId: payload.from_agent_id,
+      id: payload.id,
+      // Labels are intentionally the complete public projection. Do not add
+      // fallback parsing for arbitrary backend fields here: that could turn
+      // an internal report or tool payload into UI text.
+      label: payload.label ?? '',
+      updatedAt: payload.updated_at ?? payload.created_at,
     }
   }
   if (payload.kind === 'agent_status') {
@@ -726,10 +793,15 @@ const fromChatActivityPayload = (payload: ChatActivityEntryPayload): ChatActivit
     createdAt: payload.created_at,
     fromAgentId: payload.from_agent_id,
     id: payload.id,
-    state: payload.state ?? 'queued',
+    state: (payload.state as ChatActivityDispatchState | undefined) ?? 'queued',
     toAgentId: payload.to_agent_id ?? null,
     updatedAt: payload.updated_at ?? payload.created_at,
   }
+}
+
+export const toChatActivitySocketUrl = (workspaceId: string) => {
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+  return `${protocol}//${window.location.host}/ws/activity/${encodeURIComponent(workspaceId)}`
 }
 
 export const listChatActivity = async (

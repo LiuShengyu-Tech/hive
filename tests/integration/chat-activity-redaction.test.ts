@@ -12,6 +12,7 @@ const SECRET_DISPATCH_TEXT = 'SECRET-DISPATCH-INSTRUCTIONS-do-not-leak'
 const SECRET_REPORT_TEXT = 'SECRET-REPORT-BODY-do-not-leak'
 const SECRET_STATUS_TEXT = 'SECRET-STATUS-BODY-do-not-leak'
 const VISIBLE_USER_TEXT = 'Ship the login page by Friday'
+const VISIBLE_REPLY_TEXT = 'Done — the login page now ships behind a feature flag.'
 
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) {
@@ -139,6 +140,20 @@ describe('chat activity redaction', () => {
       })
       expect(reportResponse.status).toBe(202)
 
+      // Orchestrator -> user formal reply: this is the second (and only
+      // other) body allowed to stay legible in the activity feed.
+      const replyResponse = await fetch(`${baseUrl}/api/team/reply`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          project_id: workspace.id,
+          from_agent_id: orchestratorId,
+          token: hive.store.peekAgentToken(orchestratorId),
+          text: VISIBLE_REPLY_TEXT,
+        }),
+      })
+      expect(replyResponse.status).toBe(202)
+
       const activityResponse = await fetch(
         `${baseUrl}/api/ui/workspaces/${workspace.id}/activity`,
         { headers: { cookie } }
@@ -153,9 +168,11 @@ describe('chat activity redaction', () => {
       expect(rawBody).not.toContain(SECRET_STATUS_TEXT)
       expect(rawBody).not.toContain('secret/path/should-not-leak.ts')
       expect(rawBody).toContain(VISIBLE_USER_TEXT)
+      expect(rawBody).toContain(VISIBLE_REPLY_TEXT)
 
       const activity = JSON.parse(rawBody) as Array<Record<string, unknown>>
       const userInputEntries = activity.filter((entry) => entry.kind === 'user_input')
+      const replyEntries = activity.filter((entry) => entry.kind === 'orchestrator_reply')
       const dispatchEntries = activity.filter((entry) => entry.kind === 'dispatch')
       const statusEntries = activity.filter((entry) => entry.kind === 'agent_status')
 
@@ -164,6 +181,15 @@ describe('chat activity redaction', () => {
         text: VISIBLE_USER_TEXT,
         to_agent_id: orchestratorId,
       })
+
+      expect(replyEntries).toHaveLength(1)
+      expect(replyEntries[0]).toMatchObject({
+        from_agent_id: orchestratorId,
+        text: VISIBLE_REPLY_TEXT,
+      })
+      // No to_agent_id key on orchestrator_reply — it is a broadcast reply
+      // to the chat, not a targeted agent-to-agent message.
+      expect(Object.keys(replyEntries[0] ?? {})).not.toContain('to_agent_id')
 
       expect(dispatchEntries.length).toBeGreaterThan(0)
       for (const entry of dispatchEntries) {

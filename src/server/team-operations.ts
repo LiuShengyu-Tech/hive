@@ -2,7 +2,13 @@ import type { AgentRuntime } from './agent-runtime.js'
 import type { DispatchRecord } from './dispatch-ledger-store.js'
 import { ConflictError, PtyInactiveError } from './http-errors.js'
 import type { MessageLogHandle, MessageLogRecord } from './message-log-store.js'
+import type { OrchestratorProgressStore, ProgressRecord } from './orchestrator-progress-store.js'
+import type {
+  OrchestratorReplyStreamStore,
+  ReplyStreamRecord,
+} from './orchestrator-reply-stream-store.js'
 import {
+  createOrchestratorReplyMessage,
   createReportMessage,
   createSendMessage,
   createStatusMessage,
@@ -40,6 +46,8 @@ export interface TeamOperationsInput {
     workspaceId: string
   }) => DispatchRecord | undefined
   markDispatchSubmitted: (dispatchId: string) => void
+  orchestratorProgressStore: OrchestratorProgressStore
+  orchestratorReplyStreamStore: OrchestratorReplyStreamStore
   workspaceStore: WorkspaceStore
 }
 
@@ -87,6 +95,8 @@ export const createTeamOperations = ({
   markDispatchCancelled,
   markDispatchReportedByWorker,
   markDispatchSubmitted,
+  orchestratorProgressStore,
+  orchestratorReplyStreamStore,
   workspaceStore,
 }: TeamOperationsInput) => {
   const ensureWorkerRun = async (workspaceId: string, workerId: string, hivePort: string) => {
@@ -205,6 +215,56 @@ export const createTeamOperations = ({
       workspaceStore.getAgent(workspaceId, orchestratorId)
       agentRuntime.writeUserInputPrompt(workspaceId, text)
       insertMessage(createUserInputMessage(workspaceId, orchestratorId, text))
+    },
+    // Persists the Orchestrator's formal user-facing answer to the chat read
+    // model. Deliberately does not touch the PTY (the agent already replied
+    // there) or any idle/working/stopped/pending-count state — this is a
+    // pure SQLite write for the Chat UI, not a scheduling action.
+    replyTask(workspaceId: string, orchestratorId: string, text: string) {
+      workspaceStore.getAgent(workspaceId, orchestratorId)
+      insertMessage(createOrchestratorReplyMessage(workspaceId, orchestratorId, text))
+    },
+    // Segmented reply lifecycle — same "SQLite first, no PTY, no state
+    // mutation" contract as replyTask, just spread across start/append/
+    // complete calls so the Chat UI can show a public reply arriving in
+    // real time instead of as one delayed block.
+    startReplyStream(workspaceId: string, orchestratorId: string, text: string): ReplyStreamRecord {
+      workspaceStore.getAgent(workspaceId, orchestratorId)
+      return orchestratorReplyStreamStore.startStream(workspaceId, orchestratorId, text)
+    },
+    appendReplyStream(
+      workspaceId: string,
+      orchestratorId: string,
+      streamId: string,
+      chunk: string
+    ): ReplyStreamRecord {
+      workspaceStore.getAgent(workspaceId, orchestratorId)
+      const result = orchestratorReplyStreamStore.appendToStream(streamId, workspaceId, chunk)
+      if (!result) {
+        throw new ConflictError(`No streaming reply open: ${streamId}`)
+      }
+      return result
+    },
+    completeReplyStream(
+      workspaceId: string,
+      orchestratorId: string,
+      streamId: string,
+      finalChunk: string
+    ): ReplyStreamRecord {
+      workspaceStore.getAgent(workspaceId, orchestratorId)
+      const result = orchestratorReplyStreamStore.completeStream(streamId, workspaceId, finalChunk)
+      if (!result) {
+        throw new ConflictError(`No streaming reply open: ${streamId}`)
+      }
+      return result
+    },
+    // Public coordination-progress event — same "SQLite first, no PTY, no
+    // idle/working/stopped/pending mutation" contract as replyTask. `label`
+    // is validated (non-empty, length-capped) by the HTTP layer before this
+    // is called; this only re-confirms the writer is a real workspace agent.
+    progressTask(workspaceId: string, orchestratorId: string, label: string): ProgressRecord {
+      workspaceStore.getAgent(workspaceId, orchestratorId)
+      return orchestratorProgressStore.publishProgress(workspaceId, orchestratorId, label)
     },
     statusTask(workspaceId: string, workerId: string, input: StatusTaskInput = {}) {
       const text = input.text ?? ''

@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest'
 import {
   buildProtocolDoc,
   buildWorkerReminderTail,
+  getHiveTeamRules,
   ORCHESTRATOR_REMINDER_TAIL,
 } from '../../src/server/hive-team-guidance.js'
 
@@ -22,6 +23,27 @@ describe('ORCHESTRATOR_REMINDER_TAIL', () => {
     expect(ORCHESTRATOR_REMINDER_TAIL).toContain('Never call')
     expect(ORCHESTRATOR_REMINDER_TAIL).toContain('Task')
     expect(ORCHESTRATOR_REMINDER_TAIL).toContain('Explore')
+  })
+
+  test('prefers the segmented team reply --start/--append/--complete flow for formal answers', () => {
+    expect(ORCHESTRATOR_REMINDER_TAIL).toContain('team reply --start')
+    expect(ORCHESTRATOR_REMINDER_TAIL).toContain('team reply --append <reply-id>')
+    expect(ORCHESTRATOR_REMINDER_TAIL).toContain('team reply --complete <reply-id>')
+    expect(ORCHESTRATOR_REMINDER_TAIL).toContain('not internal dispatch/scheduling chatter')
+    expect(ORCHESTRATOR_REMINDER_TAIL).toContain('arriving live')
+  })
+
+  test('keeps team reply --stdin as a one-shot fallback that never streams, once per answer', () => {
+    expect(ORCHESTRATOR_REMINDER_TAIL).toContain('team reply --stdin')
+    expect(ORCHESTRATOR_REMINDER_TAIL).toContain('never streams')
+    expect(ORCHESTRATOR_REMINDER_TAIL).toContain('once per answer')
+  })
+
+  test('never claims per-token/character streaming or PTY parsing', () => {
+    expect(ORCHESTRATOR_REMINDER_TAIL).not.toContain('token-by-token')
+    expect(ORCHESTRATOR_REMINDER_TAIL).not.toContain('per-character')
+    expect(ORCHESTRATOR_REMINDER_TAIL).not.toContain('PTY')
+    expect(ORCHESTRATOR_REMINDER_TAIL).not.toContain('ANSI')
   })
 })
 
@@ -63,6 +85,17 @@ describe('buildProtocolDoc', () => {
     expect(doc).toContain('## `team` CLI — orchestrator')
     expect(doc).toContain('## `team` CLI — worker')
     expect(doc).toContain('team cancel --dispatch <id> "<reason>"')
+    expect(doc).toContain('team reply --stdin')
+    expect(doc).toContain('team reply --start')
+    expect(doc).toContain('team reply --append <reply-id>')
+    expect(doc).toContain('team reply --complete <reply-id>')
+  })
+
+  test('documents the public coordination-progress channel, separate from reply, without fabricating streaming', () => {
+    const doc = buildProtocolDoc()
+    expect(doc).toContain('team progress "<public-label>"')
+    expect(doc).toContain('Analyzing the request')
+    expect(doc).toContain('real state changes only')
   })
 
   test('mentions the .hive/PROTOCOL.md cat-recover path explicitly', () => {
@@ -88,5 +121,19 @@ describe('buildProtocolDoc', () => {
     expect(
       workerSection.split('\n').filter((line) => line.startsWith('- ')).length
     ).toBeGreaterThanOrEqual(3)
+  })
+})
+
+describe('getHiveTeamRules', () => {
+  test('orchestrator rules instruct publishing progress on real state changes, never fabricated', () => {
+    const rules = getHiveTeamRules({ role: 'orchestrator' }).join('\n')
+    expect(rules).toContain('team progress')
+    expect(rules).toContain('不要按秒/按 token 高频调用')
+    expect(rules).toContain('不能虚构未发生的阶段')
+  })
+
+  test('worker rules never mention team progress — publishing it is Orchestrator-only', () => {
+    const rules = getHiveTeamRules({ role: 'coder' }).join('\n')
+    expect(rules).not.toContain('team progress')
   })
 })

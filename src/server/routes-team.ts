@@ -2,6 +2,8 @@ import { BadRequestError } from './http-errors.js'
 import { readJsonBody, route, sendJson } from './route-helpers.js'
 import type {
   CancelTaskBody,
+  ProgressTaskBody,
+  ReplyTaskBody,
   ReportTaskBody,
   RouteDefinition,
   SendTaskBody,
@@ -13,6 +15,29 @@ const requireNonEmptyString = (value: unknown, field: string) => {
     throw new BadRequestError(`Missing ${field}`)
   }
   return value
+}
+
+// Public coordination-progress labels are short, single-line status text —
+// "Analyzing the request", not a paragraph. Cap well above any real label
+// while still catching an accidental full-report/reply body pasted in by
+// mistake.
+const MAX_PROGRESS_LABEL_LENGTH = 240
+
+const requireProgressLabel = (value: unknown): string => {
+  if (typeof value !== 'string') {
+    throw new BadRequestError('Missing label')
+  }
+  const trimmed = value.trim()
+  if (trimmed.length === 0) {
+    throw new BadRequestError('Missing label')
+  }
+  if (/\r|\n/.test(trimmed)) {
+    throw new BadRequestError('label must be a single line')
+  }
+  if (trimmed.length > MAX_PROGRESS_LABEL_LENGTH) {
+    throw new BadRequestError(`label must be at most ${MAX_PROGRESS_LABEL_LENGTH} characters`)
+  }
+  return trimmed
 }
 
 const getArtifacts = (value: unknown) =>
@@ -103,6 +128,62 @@ export const teamRoutes: RouteDefinition[] = [
       })
       return
     }
+  }),
+  route('POST', '/api/team/reply', async ({ request, response, store }) => {
+    const body = await readJsonBody<ReplyTaskBody>(request)
+    const projectId = requireNonEmptyString(body.project_id, 'project_id')
+    const fromAgentId = requireNonEmptyString(body.from_agent_id, 'from_agent_id')
+    const agent = authenticateCliAgent({
+      fromAgentId,
+      getAgent: store.getAgent,
+      token: body.token,
+      validateToken: store.validateAgentToken,
+      workspaceId: projectId,
+    })
+    requireCommandForRole(agent, 'reply')
+
+    if (body.segment === undefined) {
+      const text = requireNonEmptyString(body.text, 'text')
+      store.replyTask(projectId, fromAgentId, text)
+      sendJson(response, 202, { ok: true })
+      return
+    }
+
+    const chunk = typeof body.text === 'string' ? body.text : ''
+    if (body.segment === 'start') {
+      const stream = store.startReplyStream(projectId, fromAgentId, chunk)
+      sendJson(response, 202, { ok: true, reply_id: stream.id, status: stream.status })
+      return
+    }
+
+    if (body.segment !== 'append' && body.segment !== 'complete') {
+      throw new BadRequestError(`Invalid segment: ${String(body.segment)}`)
+    }
+    const replyId = requireNonEmptyString(body.reply_id, 'reply_id')
+    if (body.segment === 'append') {
+      const stream = store.appendReplyStream(projectId, fromAgentId, replyId, chunk)
+      sendJson(response, 202, { ok: true, reply_id: stream.id, status: stream.status })
+      return
+    }
+
+    const stream = store.completeReplyStream(projectId, fromAgentId, replyId, chunk)
+    sendJson(response, 202, { ok: true, reply_id: stream.id, status: stream.status })
+  }),
+  route('POST', '/api/team/progress', async ({ request, response, store }) => {
+    const body = await readJsonBody<ProgressTaskBody>(request)
+    const projectId = requireNonEmptyString(body.project_id, 'project_id')
+    const fromAgentId = requireNonEmptyString(body.from_agent_id, 'from_agent_id')
+    const label = requireProgressLabel(body.label)
+    const agent = authenticateCliAgent({
+      fromAgentId,
+      getAgent: store.getAgent,
+      token: body.token,
+      validateToken: store.validateAgentToken,
+      workspaceId: projectId,
+    })
+    requireCommandForRole(agent, 'progress')
+    const record = store.progressTask(projectId, fromAgentId, label)
+    sendJson(response, 202, { created_at: record.createdAt, id: record.id, ok: true })
   }),
   route('POST', '/api/team/status', async ({ request, response, store }) => {
     const body = await readJsonBody<ReportTaskBody>(request)

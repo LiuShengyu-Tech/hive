@@ -4,10 +4,13 @@ import { type AgentLaunchConfigInput, createAgentRunStore } from './agent-run-st
 import { createAgentRuntime } from './agent-runtime.js'
 import type { LiveAgentRun } from './agent-runtime-types.js'
 import { createAgentSessionStore } from './agent-session-store.js'
+import type { ChatActivityRecord } from './chat-activity-store.js'
 import { createChatActivityStore } from './chat-activity-store.js'
 import { createDispatchLedgerStore } from './dispatch-ledger-store.js'
 import { createMessageLogStore } from './message-log-store.js'
 import { seedOrchestratorLaunchConfig } from './orchestrator-launch.js'
+import { createOrchestratorProgressStore } from './orchestrator-progress-store.js'
+import { createOrchestratorReplyStreamStore } from './orchestrator-reply-stream-store.js'
 import type { PtyOutputBus } from './pty-output-bus.js'
 import { openRuntimeDatabase } from './runtime-database.js'
 import { buildRuntimeRestartPolicy } from './runtime-restart-policy.js'
@@ -25,10 +28,13 @@ export interface RuntimeStoreServices {
   agentActivityTracker: ReturnType<typeof createAgentActivityTracker>
   agentRunStore: ReturnType<typeof createAgentRunStore>
   agentRuntime: ReturnType<typeof createAgentRuntime>
+  chatActivityListenerCallbacks: Set<(workspaceId: string, entries: ChatActivityRecord[]) => void>
   chatActivityStore: ReturnType<typeof createChatActivityStore>
   db: ReturnType<typeof openRuntimeDatabase>
   dispatchLedgerStore: ReturnType<typeof createDispatchLedgerStore>
   messageLogStore: ReturnType<typeof createMessageLogStore>
+  orchestratorProgressStore: ReturnType<typeof createOrchestratorProgressStore>
+  orchestratorReplyStreamStore: ReturnType<typeof createOrchestratorReplyStreamStore>
   settings: ReturnType<typeof createSettingsStore>
   shellRuntime: ReturnType<typeof createWorkspaceShellRuntime>
   tasksFileWatcher: ReturnType<typeof createTasksFileWatcher>
@@ -60,13 +66,28 @@ const notifyTasksUpdated = (
   }
 }
 
+const notifyChatActivityUpdated = (
+  callbacks: Set<(workspaceId: string, entries: ChatActivityRecord[]) => void>,
+  workspaceId: string,
+  entries: ChatActivityRecord[]
+) => {
+  for (const callback of callbacks) {
+    callback(workspaceId, entries)
+  }
+}
+
 export const createRuntimeStoreServices = (
   options: CreateRuntimeStoreServicesOptions = {}
 ): RuntimeStoreServices => {
   const db = openRuntimeDatabase(options.dataDir)
   const messageLogStore = createMessageLogStore(db)
+  const orchestratorProgressStore = createOrchestratorProgressStore(db)
+  const orchestratorReplyStreamStore = createOrchestratorReplyStreamStore(db)
   const dispatchLedgerStore = createDispatchLedgerStore(db)
   const chatActivityStore = createChatActivityStore(db)
+  const chatActivityListenerCallbacks = new Set<
+    (workspaceId: string, entries: ChatActivityRecord[]) => void
+  >()
   const agentRunStore = createAgentRunStore(db)
   const agentSessionStore = createAgentSessionStore(db)
   const settings = createSettingsStore(db)
@@ -121,6 +142,8 @@ export const createRuntimeStoreServices = (
     findOpenDispatch: dispatchLedgerStore.findOpenDispatch,
     findOpenDispatchById: dispatchLedgerStore.findOpenDispatchById,
     insertMessage: messageLogStore.insertMessage,
+    orchestratorProgressStore,
+    orchestratorReplyStreamStore,
     markDispatchCancelled: dispatchLedgerStore.markCancelled,
     markDispatchReportedByWorker: dispatchLedgerStore.markReportedByWorker,
     markDispatchSubmitted: dispatchLedgerStore.markSubmitted,
@@ -132,10 +155,13 @@ export const createRuntimeStoreServices = (
     agentActivityTracker,
     agentRunStore,
     agentRuntime,
+    chatActivityListenerCallbacks,
     chatActivityStore,
     db,
     dispatchLedgerStore,
     messageLogStore,
+    orchestratorProgressStore,
+    orchestratorReplyStreamStore,
     settings,
     shellRuntime,
     tasksFileWatcher,
@@ -268,6 +294,25 @@ export const createRuntimeStoreLifecycle = ({
       return () => {
         services.tasksFileWatchCallbacks.delete(listener)
       }
+    },
+    registerChatActivityListener: (
+      listener: (workspaceId: string, entries: ChatActivityRecord[]) => void
+    ) => {
+      services.chatActivityListenerCallbacks.add(listener)
+      return () => {
+        services.chatActivityListenerCallbacks.delete(listener)
+      }
+    },
+    // Re-queries the same redacted read model (`chatActivityStore.listActivity`)
+    // used by the HTTP endpoint and the WS server, scoped to everything
+    // created/updated since just before the mutation ran. This is the single
+    // choke point every dispatch/message-mutating store method funnels
+    // through, so the WS push can never drift from the HTTP projection.
+    publishChatActivitySince: (workspaceId: string, sinceMs: number) => {
+      if (services.chatActivityListenerCallbacks.size === 0) return
+      const entries = services.chatActivityStore.listActivity(workspaceId, { sinceMs })
+      if (entries.length === 0) return
+      notifyChatActivityUpdated(services.chatActivityListenerCallbacks, workspaceId, entries)
     },
     startWorkspaceWatch: async (workspaceId: string) => {
       const workspace = services.workspaceStore.getWorkspaceSnapshot(workspaceId)

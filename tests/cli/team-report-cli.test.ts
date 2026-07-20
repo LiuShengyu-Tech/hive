@@ -441,4 +441,108 @@ describe('team report cli', () => {
     expect(result.stderr).toContain('--stdin is mutually exclusive with a positional argument')
     expect(result.stderr).toContain('Usage:')
   })
+
+  test('team reply --stdin persists a multi-line body and survives a runtime restart', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'hive-team-reply-stdin-'))
+    const workspacePath = join(dataDir, 'workspace')
+    mkdirSync(workspacePath, { recursive: true })
+    tempDirs.push(dataDir)
+
+    process.env.HIVE_DATA_DIR = dataDir
+    const hive = await runHiveCommand(['--port', '0'])
+    let hiveClosed = false
+    try {
+      const baseUrl = `http://127.0.0.1:${hive.port}`
+      const uiCookie = await getUiCookie(baseUrl)
+      const workspaceResponse = await fetch(`${baseUrl}/api/workspaces`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: uiCookie },
+        body: JSON.stringify({ autostart_orchestrator: false, name: 'Alpha', path: workspacePath }),
+      })
+      const workspace = (await workspaceResponse.json()) as { id: string }
+      const orchestratorId = `${workspace.id}:orchestrator`
+
+      await fetch(`${baseUrl}/api/workspaces/${workspace.id}/agents/${orchestratorId}/config`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: uiCookie },
+        body: JSON.stringify({
+          command: '/bin/bash',
+          args: ['-lc', `${process.execPath} -e "process.stdin.resume()"`],
+        }),
+      })
+      await fetch(`${baseUrl}/api/workspaces/${workspace.id}/agents/${orchestratorId}/start`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: uiCookie },
+        body: JSON.stringify({ hive_port: String(hive.port) }),
+      })
+
+      const orchestratorToken = hive.store.peekAgentToken(orchestratorId)
+      if (!orchestratorToken) throw new Error('Expected orchestrator token after start')
+
+      const multilineReply = [
+        '## Here is what I found',
+        '',
+        'The failure was in the retry loop; fixed and verified.',
+      ].join('\n')
+
+      const result = await runTeamBinaryWithStdin(
+        ['reply', '--stdin'],
+        {
+          HIVE_DATA_DIR: dataDir,
+          HIVE_AGENT_ID: orchestratorId,
+          HIVE_AGENT_TOKEN: orchestratorToken,
+          HIVE_PORT: String(hive.port),
+          HIVE_PROJECT_ID: workspace.id,
+        },
+        multilineReply
+      )
+      if (result.code !== 0) {
+        throw new Error(
+          `team reply --stdin exited ${result.code}\nstderr: ${result.stderr}\nstdout: ${result.stdout}`
+        )
+      }
+
+      // SQLite write is visible through the redacted chat-activity read model
+      // without needing to touch (or wait on) the orchestrator PTY at all.
+      const activityResponse = await fetch(
+        `${baseUrl}/api/ui/workspaces/${workspace.id}/activity`,
+        {
+          headers: { cookie: uiCookie },
+        }
+      )
+      const activity = (await activityResponse.json()) as Array<{
+        from_agent_id: string | null
+        kind: string
+        text?: string
+      }>
+      expect(activity).toContainEqual(
+        expect.objectContaining({
+          from_agent_id: orchestratorId,
+          kind: 'orchestrator_reply',
+          text: multilineReply,
+        })
+      )
+
+      await hive.close()
+      hiveClosed = true
+
+      // Restart-readable: a fresh runtime pointed at the same data dir must
+      // still see the reply via the recovery read path (not just an
+      // in-memory cache that a restart would have dropped).
+      const reopenedHive = await runHiveCommand(['--port', '0'])
+      try {
+        expect(reopenedHive.store.listMessagesForRecovery(workspace.id, 0)).toContainEqual(
+          expect.objectContaining({ text: multilineReply, type: 'orchestrator_reply' })
+        )
+        expect(reopenedHive.store.listChatActivity(workspace.id)).toContainEqual(
+          expect.objectContaining({ kind: 'orchestrator_reply', text: multilineReply })
+        )
+      } finally {
+        await reopenedHive.close()
+      }
+    } finally {
+      delete process.env.HIVE_DATA_DIR
+      if (!hiveClosed) await hive.close()
+    }
+  })
 })

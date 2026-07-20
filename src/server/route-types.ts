@@ -37,6 +37,25 @@ export interface CancelTaskBody {
   reason?: string
 }
 
+export interface ReplyTaskBody {
+  project_id: string
+  from_agent_id: string
+  token?: string
+  text: string
+  /** Omitted = existing one-shot complete reply. Present = segmented lifecycle. */
+  segment?: 'start' | 'append' | 'complete'
+  /** Required for `segment: 'append' | 'complete'`; returned by `segment: 'start'`. */
+  reply_id?: string
+}
+
+export interface ProgressTaskBody {
+  project_id: string
+  from_agent_id: string
+  token?: string
+  /** Short, public coordination-progress label — never internal report/status/dispatch text. */
+  label: string
+}
+
 export interface CreateWorkspaceBody {
   path: string
   name: string

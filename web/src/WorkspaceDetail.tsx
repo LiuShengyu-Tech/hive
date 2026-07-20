@@ -16,6 +16,7 @@ import { findRunByAgentId } from './terminal/useTerminalRuns.js'
 import { useWorkspaceShellLauncher } from './terminal/useWorkspaceShellLauncher.js'
 import { useToast } from './ui/useToast.js'
 import { usePaneSplit } from './usePaneSplit.js'
+import { useOrchestratorAutostart } from './worker/useOrchestratorAutostart.js'
 import { useOrchestratorPaneState } from './worker/useOrchestratorPaneState.js'
 import type { WorkerActions } from './worker/useWorkerActions.js'
 import { useWorkerComposer } from './worker/useWorkerComposer.js'
@@ -94,6 +95,14 @@ export const WorkspaceDetail = ({
     onAfterStart: (result) => {
       if (workspace) onOrchestratorResult(workspace.id, result)
     },
+  })
+  // CMD used to be the only way to start the Orchestrator; now entering the
+  // workspace's Chat starts it automatically (once per workspace) when it's
+  // found stopped. CMD stays a terminal-view/manual-retry surface.
+  useOrchestratorAutostart({
+    onStart: orchestrator.start,
+    state: orchestrator.state,
+    workspaceId: workspace?.id,
   })
   const split = usePaneSplit()
   const activeWorker: TeamListItem | null =

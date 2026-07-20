@@ -17,7 +17,7 @@ import type { AgentSummary } from '../shared/types.js'
  */
 export const ORCHESTRATOR_REMINDER_TAIL =
   '<hive-system-reminder>\n' +
-  'You are the Hive Orchestrator. Reply by either: (a) `team send "<worker-name>" "<task>"` to dispatch follow-up work to a Hive worker, (b) `team cancel --dispatch <id> "<reason>"` to cancel an obsolete dispatch, or (c) plain text to the user. Never call your CLI\'s built-in subagent tools (Task / Explore / etc.) — they bypass Hive and will not appear in the UI.\n' +
+  'You are the Hive Orchestrator. Reply by either: (a) `team send "<worker-name>" "<task>"` to dispatch follow-up work to a Hive worker, (b) `team cancel --dispatch <id> "<reason>"` to cancel an obsolete dispatch, or (c) plain text to the user. Whenever (c) is a formal, user-facing natural-language answer (not internal dispatch/scheduling chatter): prefer `team reply --start "<first paragraph>"` to get a reply_id, then `team reply --append <reply-id> "<next paragraph>"` for each paragraph or checklist item as you finish writing it, then `team reply --complete <reply-id> "<final paragraph>"` — this is what makes the Chat UI show your answer arriving live as you actually write it, not fabricated token streaming. Only use the one-shot `team reply --stdin` when you already have a short, complete answer in hand; it never streams and renders once. Run this reply chain only once per answer — do not call it for internal notes or worker reports. Never call your CLI\'s built-in subagent tools (Task / Explore / etc.) — they bypass Hive and will not appear in the UI.\n' +
   '</hive-system-reminder>'
 
 /**
@@ -40,6 +40,9 @@ const ORCHESTRATOR_RULES = [
   '方向变更或 user 明确取消某个未完成派单时，使用 `team cancel --dispatch <id> "<reason>"` 显式关闭旧 dispatch；不要只用自然语言说“取消”。',
   '不要使用你所在 CLI 的内置 subagent / 子代理工具（如 Task / Explore 等）来代替 Hive worker；它们不会出现在 Hive UI，也不会更新 Hive 调度状态。',
   '`team list` 返回的 `last_pty_line` 是该 worker PTY 终端的最后一行原始输出（含任意 stdout / help / 控制序列噪声），**不是** worker 的正式汇报。正式汇报只来自 stdin 注入的 `[Hive 系统消息：来自 @<name> 的汇报]` 或 `[Hive 系统消息：来自 @<name> 的状态更新]`——只把这两种来源当作 reply。',
+  '每次给 user 的正式自然语言答复（不是 send/cancel 之类的内部调度动作，也不是转述 worker 的汇报），必须调用 `team reply` 才会出现在 Chat 界面里；同一条回复只走一条 reply 链路，不要重复调用，也不要用它转发 worker 的 report/status 内容。',
+  '默认优先分段发布：先 `team reply --start "<已想好的开头一段>"` 拿到 reply_id，之后每完成一个自然段或清单项就立即 `team reply --append <reply-id> "<这一段>"`，说完后 `team reply --complete <reply-id> "<结尾段，可为空>"` 收尾——这样 Chat 界面会随你写作逐段实时呈现，而不是等你说完才一次性出现；不要等整段答案生成完毕后只调用一次。不要按字符/token 高频调用，按你自然完成的句子或段落调用即可，也不要解析或转发 PTY/ANSI 输出。只有答案本来就很短、已经一次性想好全部内容时，才直接用 `team reply --stdin` 一次性保存；它不会在 Chat 里逐段呈现，只会在你调用完之后整段一次性出现。',
+  '收到 user 请求后，尽早用 `team progress "<简短公开标签>"` 发布协调进度，并在关键阶段变化时更新，例如“正在分析请求”“已派发任务”“正在等待验证”“正在汇总答复”——这与正式回复（`team reply`）是两条独立通道，label 只能是你确实要公开的简短状态词，不能是内部 report/status 原文，也不能虚构未发生的阶段。只在状态真的变化时发布，不要按秒/按 token 高频调用，也不要用它替代正式回复。',
 ]
 
 const WORKER_RULES = [
@@ -88,6 +91,9 @@ export const buildProtocolDoc = (): string =>
     '- `team list` — show workspace members and their status',
     '- `team send "<worker-name>" "<task>"` — dispatch to a worker by name (never id)',
     '- `team cancel --dispatch <id> "<reason>"` — cancel an obsolete open dispatch',
+    '- `team reply --start "<text>"` / `team reply --append <reply-id> "<text>"` / `team reply --complete <reply-id> "<text>"` — preferred for every formal, user-facing answer: publish it paragraph by paragraph (or checklist item by item) as you actually finish writing each one, so the Chat UI shows it arriving live. This is real segments you chose to publish, not per-token streaming — do not call it per character/token.',
+    '- `team reply --stdin` — one-shot fallback for a short answer you already have complete in hand; call once per answer, never for internal notes or worker reports. Does not stream: the whole thing appears at once, only after the call returns.',
+    '- `team progress "<public-label>"` — publish a short public coordination-progress update (e.g. "Analyzing the request", "Dispatched to Alice", "Waiting on verification", "Summarizing the answer"), separate from your formal reply. Publish on real state changes only, not on a timer or per-token/character; never fabricate a phase that has not happened, and never put internal report/status text in the label.',
     '',
     '## `team` CLI — worker',
     '',

@@ -310,6 +310,113 @@ describe('team cli with real server', () => {
     })
   })
 
+  test('team reply persists the Orchestrator answer without touching dispatch/status state', async () => {
+    if (!serverStore) {
+      throw new Error('Expected test server store')
+    }
+    const workspaceId = process.env.HIVE_PROJECT_ID
+    if (!workspaceId) {
+      throw new Error('Expected workspace id')
+    }
+    const workerBefore = serverStore.getWorker(workspaceId, workerId)
+
+    await expect(
+      runTeamCommand(['reply', 'Here is the summary you asked for.'])
+    ).resolves.toBeUndefined()
+
+    // Pure SQLite write: no PTY forward, no dispatch/status/pending-count
+    // mutation — the worker snapshot must be byte-identical.
+    expect(serverStore.getWorker(workspaceId, workerId)).toEqual(workerBefore)
+    expect(serverStore.listDispatches(workspaceId)).toEqual([])
+
+    const activity = serverStore.listChatActivity(workspaceId)
+    expect(activity).toContainEqual(
+      expect.objectContaining({
+        kind: 'orchestrator_reply',
+        text: 'Here is the summary you asked for.',
+        fromAgentId: `${workspaceId}:orchestrator`,
+      })
+    )
+  })
+
+  test('team reply is rejected with 403 when called with a worker token', async () => {
+    if (!serverStore) {
+      throw new Error('Expected test server store')
+    }
+    const workspaceId = process.env.HIVE_PROJECT_ID
+    if (!workspaceId) {
+      throw new Error('Expected workspace id')
+    }
+    const workerToken = serverStore.peekAgentToken(workerId)
+    if (!workerToken) {
+      throw new Error('Expected worker token after start')
+    }
+    process.env.HIVE_AGENT_ID = workerId
+    process.env.HIVE_AGENT_TOKEN = workerToken
+
+    await expect(runTeamCommand(['reply', 'worker should not reply'])).rejects.toThrow(
+      "Request failed with status 403: Role 'coder' is not allowed to run team reply"
+    )
+    expect(
+      serverStore.listChatActivity(workspaceId).filter((item) => item.kind === 'orchestrator_reply')
+    ).toEqual([])
+  })
+
+  test('team progress publishes a public coordination-progress event, no dispatch/status mutation', async () => {
+    if (!serverStore) {
+      throw new Error('Expected test server store')
+    }
+    const workspaceId = process.env.HIVE_PROJECT_ID
+    if (!workspaceId) {
+      throw new Error('Expected workspace id')
+    }
+    const workerBefore = serverStore.getWorker(workspaceId, workerId)
+
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    await expect(runTeamCommand(['progress', 'Analyzing the request'])).resolves.toBeUndefined()
+    const output = logSpy.mock.calls[0]?.[0] ?? ''
+    const parsed = JSON.parse(output) as { created_at: number; id: string; ok: boolean }
+    expect(parsed.ok).toBe(true)
+    expect(typeof parsed.id).toBe('string')
+
+    expect(serverStore.getWorker(workspaceId, workerId)).toEqual(workerBefore)
+    expect(serverStore.listDispatches(workspaceId)).toEqual([])
+
+    const activity = serverStore.listChatActivity(workspaceId)
+    expect(activity).toContainEqual(
+      expect.objectContaining({
+        kind: 'orchestrator_progress',
+        text: 'Analyzing the request',
+        fromAgentId: `${workspaceId}:orchestrator`,
+      })
+    )
+  })
+
+  test('team progress is rejected with 403 when called with a worker token', async () => {
+    if (!serverStore) {
+      throw new Error('Expected test server store')
+    }
+    const workspaceId = process.env.HIVE_PROJECT_ID
+    if (!workspaceId) {
+      throw new Error('Expected workspace id')
+    }
+    const workerToken = serverStore.peekAgentToken(workerId)
+    if (!workerToken) {
+      throw new Error('Expected worker token after start')
+    }
+    process.env.HIVE_AGENT_ID = workerId
+    process.env.HIVE_AGENT_TOKEN = workerToken
+
+    await expect(runTeamCommand(['progress', 'worker should not publish'])).rejects.toThrow(
+      "Request failed with status 403: Role 'coder' is not allowed to run team progress"
+    )
+    expect(
+      serverStore
+        .listChatActivity(workspaceId)
+        .filter((item) => item.kind === 'orchestrator_progress')
+    ).toEqual([])
+  })
+
   test('team list surfaces 403 when a worker token is used', async () => {
     if (!serverStore) {
       throw new Error('Expected test server store')

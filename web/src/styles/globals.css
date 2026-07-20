@@ -448,6 +448,24 @@ html, body {
   .status-dot--queued { animation: none; }
 }
 
+/* Chat coordinating-indicator dot — low-key shimmer for "still in flight".
+   Same opacity-pulse shape as hive-pulse, kept as its own class/rule so the
+   reduced-motion opt-out is scoped to Chat and doesn't change unrelated
+   pulse-green/pulse-orange callers. */
+.chat-coordinating-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  vertical-align: middle;
+  flex-shrink: 0;
+  background: var(--status-orange);
+  animation: hive-pulse 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-coordinating-dot { animation: none; opacity: 1; }
+}
+
 /* Pill — unified inline-status surface. Used by worker card status,
    queue counters, and any future inline-tone chip. Tone variants set
    color + tinted bg + tinted border; the base handles shape, size,

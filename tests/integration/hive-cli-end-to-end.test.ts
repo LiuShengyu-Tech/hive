@@ -69,10 +69,10 @@ describe('hive cli end to end', () => {
 
       expect(exitCode).toBe(1)
       expect(stderr).toContain(
-        `Hive could not start because port ${address.port} is already in use.`
+        `Akkoord could not start because port ${address.port} is already in use.`
       )
       expect(stderr).toContain(`http://127.0.0.1:${address.port}`)
-      expect(stderr).toContain(`hive --port ${address.port + 1}`)
+      expect(stderr).toContain(`akkoord --port ${address.port + 1}`)
       expect(stderr).not.toContain('at Server.setupListenHandle')
     } finally {
       await new Promise<void>((resolve, reject) => {
@@ -251,7 +251,7 @@ describe('hive cli end to end', () => {
     }
   })
 
-  test('CLI uses a default SQLite data dir so builtin orchestrator config is seeded', async () => {
+  test('CLI uses Akkoord’s isolated default SQLite data dir so builtin orchestrator config is seeded', async () => {
     const homeDir = mkdtempSync(join(tmpdir(), 'hive-default-home-'))
     const workspacePath = join(homeDir, 'workspace')
     mkdirSync(workspacePath, { recursive: true })
@@ -278,9 +278,9 @@ describe('hive cli end to end', () => {
 
     try {
       await waitFor(() => {
-        expect(stdout).toContain('Hive running at http://127.0.0.1:')
+        expect(stdout).toContain('Akkoord running at http://127.0.0.1:')
       })
-      const match = stdout.match(/Hive running at http:\/\/127\.0\.0\.1:(\d+)/)
+      const match = stdout.match(/Akkoord running at http:\/\/127\.0\.0\.1:(\d+)/)
       expect(match?.[1]).toBeTruthy()
       const baseUrl = `http://127.0.0.1:${Number(match?.[1])}`
       const uiCookie = await getUiCookie(baseUrl)
@@ -321,7 +321,7 @@ describe('hive cli end to end', () => {
         error: null,
         run_id: null,
       })
-      expect(existsSync(join(homeDir, '.config', 'hive', 'runtime.sqlite'))).toBe(true)
+      expect(existsSync(join(homeDir, '.config', 'akkoord', 'runtime.sqlite'))).toBe(true)
     } finally {
       processHandle.kill('SIGTERM')
       await new Promise<void>((resolve) => processHandle.once('exit', () => resolve()))

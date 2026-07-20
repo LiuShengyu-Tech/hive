@@ -1,6 +1,7 @@
 import type { IncomingMessage, Server } from 'node:http'
 
 import { WebSocketServer } from 'ws'
+import { createChatActivityWebSocketServer } from './chat-activity-websocket-server.js'
 import { getLocalRequestRejection } from './local-request-guard.js'
 import type { RuntimeStore } from './runtime-store.js'
 import type { TasksFileService } from './tasks-file.js'
@@ -48,6 +49,7 @@ export const createTerminalWebSocketServer = (
   const ioWss = new WebSocketServer({ noServer: true })
   const controlWss = new WebSocketServer({ noServer: true })
   const tasksWss = createTasksWebSocketServer(server, store, tasksFileService)
+  const activityWss = createChatActivityWebSocketServer(server, store)
   const hub = createTerminalStreamHub(store)
   const disposeTasksListener = store.registerTasksListener((workspaceId, content) => {
     tasksWss.publish(workspaceId, content)
@@ -66,7 +68,7 @@ export const createTerminalWebSocketServer = (
     const pathname = url.pathname
     const match = matchTerminalPath(pathname)
     if (!match) {
-      if (/^\/ws\/tasks\/.+/.test(pathname)) {
+      if (/^\/ws\/tasks\/.+/.test(pathname) || /^\/ws\/activity\/.+/.test(pathname)) {
         return
       }
       rejectUpgrade(socket, '404 Not Found')
@@ -102,6 +104,7 @@ export const createTerminalWebSocketServer = (
     ioWss.close()
     controlWss.close()
     tasksWss.close()
+    activityWss.close()
   })
 
   return { close: () => hub.close() }

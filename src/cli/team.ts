@@ -26,6 +26,13 @@ const TEAM_USAGE = [
   '  team report --stdin [--dispatch <dispatch-id>] [--artifact <path>]',
   '  team status "<current status>" [--artifact <path>]',
   '  team status --stdin [--artifact <path>]',
+  '  team reply "<text>"                                  (Orchestrator only, complete reply)',
+  '  team reply --stdin                                    (Orchestrator only, complete reply)',
+  '  team reply --start ["<text>"|--stdin]                  (Orchestrator only, begin a segmented reply)',
+  '  team reply --append <reply-id> ["<text>"|--stdin]      (Orchestrator only, add a segment)',
+  '  team reply --complete <reply-id> ["<text>"|--stdin]    (Orchestrator only, finish a segmented reply)',
+  '  team progress "<public-label>"                        (Orchestrator only, public coordination-progress update)',
+  '  team progress --stdin                                  (Orchestrator only, same, body from stdin)',
   '',
   'Flags can appear in any order. Use --stdin to pipe long bodies and avoid shell-escaping issues.',
   "Use a quoted heredoc (<<'EOF') so $vars, backticks, and command substitutions stay literal:",
@@ -123,8 +130,42 @@ const REPORT_USAGE =
   'Usage: team report (<result> | --stdin) [--dispatch <dispatch-id>] [--artifact <path>]'
 const STATUS_USAGE = 'Usage: team status (<current status> | --stdin) [--artifact <path>]'
 const CANCEL_USAGE = 'Usage: team cancel --dispatch <dispatch-id> <reason>'
+const REPLY_USAGE = [
+  'Usage: team reply (<text> | --stdin) | team reply --start [<text> | --stdin] | team reply (--append | --complete) <reply-id> [<text> | --stdin]',
+  '',
+  'Prefer the segmented form for every formal, user-facing answer — it makes the Chat UI show your',
+  'answer arriving live, one real paragraph/checklist item at a time, as you actually finish writing it',
+  '(not per-token/character streaming, and never parsed from PTY output):',
+  '  team reply --start "First paragraph, already finished."',
+  '  # -> prints {"reply_id":"<id>", ...} — capture <id> for the following calls',
+  '  team reply --append <id> "Next paragraph, once you finish writing it."',
+  '  team reply --complete <id> "Final paragraph (can be empty)."',
+  '',
+  'The one-shot `team reply "<text>"` / `team reply --stdin` form is a fallback for a short answer you',
+  'already have complete in hand — it never streams, and renders all at once.',
+].join('\n')
+const PROGRESS_USAGE = [
+  'Usage: team progress <public-label> | team progress --stdin',
+  '',
+  'Publish a short, public coordination-progress update — visible in the Chat UI as a live timeline,',
+  'separate from your formal reply. Examples:',
+  '  team progress "Analyzing the request"',
+  '  team progress "Dispatched to Alice"',
+  '  team progress "Waiting on verification"',
+  '  team progress "Summarizing the answer"',
+  '',
+  'Orchestrator only. Publish on real state changes, not on a timer or per-token/character — and never',
+  'the content of a formal answer (use `team reply` for that) or worker report/status text.',
+].join('\n')
 
-const usageFor = (command: string) => (command === 'status' ? STATUS_USAGE : REPORT_USAGE)
+const usageFor = (command: string) =>
+  command === 'status'
+    ? STATUS_USAGE
+    : command === 'reply'
+      ? REPLY_USAGE
+      : command === 'progress'
+        ? PROGRESS_USAGE
+        : REPORT_USAGE
 
 const withUsage = (message: string, command: string) => `${message}\n\n${usageFor(command)}`
 
@@ -256,6 +297,145 @@ export const parseCancelArgs = (args: string[]): ParsedCancelArgs => {
   return { dispatchId, reason }
 }
 
+export type ReplySegment = 'start' | 'append' | 'complete'
+
+export interface ParsedReplyArgs {
+  replyId: string | undefined
+  result: string | null
+  segment: ReplySegment | undefined
+  useStdin: boolean
+}
+
+export const parseReplyArgs = (args: string[]): ParsedReplyArgs => {
+  const positionals: string[] = []
+  let useStdin = false
+  let segment: ReplySegment | undefined
+  let replyId: string | undefined
+
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]
+    if (arg === undefined) continue
+
+    if (arg === '--stdin') {
+      useStdin = true
+      continue
+    }
+
+    if (arg === '--start' || arg === '--append' || arg === '--complete') {
+      if (segment) {
+        throw new Error(
+          withUsage('Only one of --start / --append / --complete may be used', 'reply')
+        )
+      }
+      segment = arg === '--start' ? 'start' : arg === '--append' ? 'append' : 'complete'
+      if (segment !== 'start') {
+        const next = args[index + 1]
+        if (next === undefined || next.startsWith('--')) {
+          throw new Error(withUsage(`${arg} requires a <reply-id> value`, 'reply'))
+        }
+        replyId = next
+        index += 1
+      }
+      continue
+    }
+
+    if (arg.startsWith('--')) {
+      throw new Error(withUsage(`Unknown argument: ${arg}`, 'reply'))
+    }
+
+    positionals.push(arg)
+  }
+
+  if (useStdin && positionals.length > 0) {
+    throw new Error(
+      withUsage(
+        '--stdin is mutually exclusive with a positional argument; pass the body on stdin or as an argument, not both',
+        'reply'
+      )
+    )
+  }
+  if (positionals.length > 1) {
+    throw new Error(
+      withUsage(
+        `Expected at most one text positional, got ${positionals.length}: ${positionals
+          .map((value) => JSON.stringify(value))
+          .join(', ')}`,
+        'reply'
+      )
+    )
+  }
+
+  // One-shot (no --start/--append/--complete): text is required, same as
+  // the original complete-reply contract.
+  if (!segment) {
+    if (!useStdin && positionals.length === 0) {
+      throw new Error(withUsage('Missing <text> (or pass --stdin to read it from stdin)', 'reply'))
+    }
+    return {
+      replyId: undefined,
+      result: useStdin ? null : (positionals[0] ?? null),
+      segment: undefined,
+      useStdin,
+    }
+  }
+
+  // Segmented: an empty chunk is valid (e.g. --start with no text yet, or
+  // --complete with nothing left to append).
+  return { replyId, result: useStdin ? null : (positionals[0] ?? null), segment, useStdin }
+}
+
+export interface ParsedProgressArgs {
+  label: string | null
+  useStdin: boolean
+}
+
+export const parseProgressArgs = (args: string[]): ParsedProgressArgs => {
+  const positionals: string[] = []
+  let useStdin = false
+
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]
+    if (arg === undefined) continue
+
+    if (arg === '--stdin') {
+      useStdin = true
+      continue
+    }
+
+    if (arg.startsWith('--')) {
+      throw new Error(withUsage(`Unknown argument: ${arg}`, 'progress'))
+    }
+
+    positionals.push(arg)
+  }
+
+  if (useStdin && positionals.length > 0) {
+    throw new Error(
+      withUsage(
+        '--stdin is mutually exclusive with a positional argument; pass the label on stdin or as an argument, not both',
+        'progress'
+      )
+    )
+  }
+  if (!useStdin && positionals.length === 0) {
+    throw new Error(
+      withUsage('Missing <public-label> (or pass --stdin to read it from stdin)', 'progress')
+    )
+  }
+  if (positionals.length > 1) {
+    throw new Error(
+      withUsage(
+        `Expected exactly one <public-label> positional, got ${positionals.length}: ${positionals
+          .map((value) => JSON.stringify(value))
+          .join(', ')}`,
+        'progress'
+      )
+    )
+  }
+
+  return { label: useStdin ? null : (positionals[0] ?? null), useStdin }
+}
+
 export const readStdinToString = async (command = 'report'): Promise<string> => {
   if (process.stdin.isTTY) {
     throw new Error(
@@ -380,6 +560,54 @@ export const runTeamCommand = async (argv: string[]) => {
         `Hive recorded the report, but could not deliver it to Orchestrator in real time: ${payload.forward_error}`
       )
     }
+    return
+  }
+
+  if (command === 'reply') {
+    const reply = parseReplyArgs(args)
+    const body = reply.useStdin ? await readStdinToString('reply') : (reply.result ?? '')
+
+    const env = getHiveEnv()
+    const baseUrl = getBaseUrl(env)
+
+    if (!reply.segment) {
+      await postJson(baseUrl, '/api/team/reply', {
+        project_id: env.HIVE_PROJECT_ID,
+        from_agent_id: env.HIVE_AGENT_ID,
+        token: env.HIVE_AGENT_TOKEN,
+        text: body,
+      })
+      return
+    }
+
+    // Segmented calls print the JSON response so the caller can capture
+    // `reply_id` from `--start` and pass it to the following `--append` /
+    // `--complete` calls in the same turn.
+    const response = await postJson(baseUrl, '/api/team/reply', {
+      project_id: env.HIVE_PROJECT_ID,
+      from_agent_id: env.HIVE_AGENT_ID,
+      token: env.HIVE_AGENT_TOKEN,
+      text: body,
+      segment: reply.segment,
+      ...(reply.replyId ? { reply_id: reply.replyId } : {}),
+    })
+    console.log(JSON.stringify(await response.json()))
+    return
+  }
+
+  if (command === 'progress') {
+    const progress = parseProgressArgs(args)
+    const label = progress.useStdin ? await readStdinToString('progress') : (progress.label ?? '')
+
+    const env = getHiveEnv()
+    const baseUrl = getBaseUrl(env)
+    const response = await postJson(baseUrl, '/api/team/progress', {
+      project_id: env.HIVE_PROJECT_ID,
+      from_agent_id: env.HIVE_AGENT_ID,
+      token: env.HIVE_AGENT_TOKEN,
+      label,
+    })
+    console.log(JSON.stringify(await response.json()))
     return
   }
 

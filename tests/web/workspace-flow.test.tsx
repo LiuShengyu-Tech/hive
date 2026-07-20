@@ -144,7 +144,7 @@ describe('workspace flow with real server', () => {
     })
   }, 20_000)
 
-  test('existing workspace stays stopped until the user starts Queen', async () => {
+  test('entering an existing stopped workspace auto-starts the Orchestrator once, without any click', async () => {
     const existingPath = join(sandboxRoot, 'existing-project')
     mkdirSync(existingPath, { recursive: true })
     const existing = serverContext?.store.createWorkspace(existingPath, 'Existing')
@@ -166,12 +166,36 @@ describe('workspace flow with real server', () => {
       ).toHaveAttribute('aria-current', 'true')
     })
 
+    // No click on any start affordance: entering the workspace's Chat is
+    // enough to trigger the one-time auto-start.
+    await waitFor(
+      () => {
+        const orchestratorRuns = serverContext?.store
+          .listTerminalRuns(existing.id)
+          .filter((item) => item.agent_id.endsWith(':orchestrator'))
+        expect(orchestratorRuns).toHaveLength(1)
+      },
+      { timeout: 10_000 }
+    )
+
+    // CMD is now view/manual-intervene only — it still opens the terminal
+    // modal, but doesn't gate the Orchestrator's start.
     fireEvent.click(screen.getByTestId('console-open-terminal'))
-    expect(await screen.findByTestId('orchestrator-start')).toHaveTextContent('Start Orchestrator')
-    expect(screen.queryByText('Orchestrator is offline')).toBeNull()
-    expect(document.querySelector('[data-pty-slot="orchestrator"]')).toBeNull()
-    expect(serverContext.store.listTerminalRuns(existing.id)).toEqual([])
+    await waitFor(
+      () => {
+        expect(document.querySelector('[data-pty-slot="orchestrator"]')).not.toBeNull()
+      },
+      { timeout: 10_000 }
+    )
     expect(screen.queryByTestId('orchestrator-starting-body')).toBeNull()
     expect(screen.queryByTestId('orchestrator-failed-body')).toBeNull()
+
+    // Auto-start fires only once per workspace: no repeated start calls once
+    // the orchestrator is running.
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    const orchestratorRuns = serverContext.store
+      .listTerminalRuns(existing.id)
+      .filter((item) => item.agent_id.endsWith(':orchestrator'))
+    expect(orchestratorRuns).toHaveLength(1)
   }, 20_000)
 })

@@ -2,20 +2,39 @@ import type { Database } from 'better-sqlite3'
 
 /**
  * Redacted activity feed for the chat console. `text` is only ever populated
- * for `user_input` rows: agent-to-agent send/report/status/cancel bodies stay
- * out of this read model entirely, at the SQL layer, so no serializer bug can
- * leak them to the UI.
+ * for `user_input`, `orchestrator_reply`, `orchestrator_reply_stream`, and
+ * `orchestrator_progress` rows: agent-to-agent send/report/status/cancel
+ * bodies stay out of this read model entirely, at the SQL layer, so no
+ * serializer bug can leak them to the UI. `orchestrator_reply` rows are only
+ * ever written by the authenticated workspace Orchestrator (enforced in
+ * `team-authz.ts` / `routes-team.ts` before the SQLite insert), so surfacing
+ * their text here does not require re-checking the writer's identity at read
+ * time. `orchestrator_reply_stream` rows (segmented replies,
+ * `orchestrator_reply_streams` table) and `orchestrator_progress` rows
+ * (public coordination-progress labels, `orchestrator_progress_events`
+ * table) carry the same guarantee for the same reason — both are
+ * Orchestrator-only writes, enforced the same way. `orchestrator_progress`
+ * text is always a short public label the Orchestrator chose to publish,
+ * never hidden reasoning or worker report/status text.
  */
-export type ChatActivityKind = 'user_input' | 'agent_status' | 'dispatch'
+export type ChatActivityKind =
+  | 'user_input'
+  | 'orchestrator_reply'
+  | 'orchestrator_reply_stream'
+  | 'orchestrator_progress'
+  | 'agent_status'
+  | 'dispatch'
 
 export type ChatActivityDispatchState = 'queued' | 'submitted' | 'reported' | 'cancelled'
+export type ChatActivityReplyStreamState = 'streaming' | 'complete'
+export type ChatActivityState = ChatActivityDispatchState | ChatActivityReplyStreamState
 
 export interface ChatActivityRecord {
   createdAt: number
   fromAgentId: string | null
   id: string
   kind: ChatActivityKind
-  state: ChatActivityDispatchState | null
+  state: ChatActivityState | null
   text: string | null
   toAgentId: string | null
   updatedAt: number
@@ -32,8 +51,17 @@ interface ChatMessageRow {
   sequence: number
   text: string | null
   to_agent_id: string | null
-  type: 'user_input' | 'status'
+  type: 'user_input' | 'orchestrator_reply' | 'status'
   worker_id: string
+}
+
+interface ChatReplyStreamRow {
+  created_at: number
+  from_agent_id: string
+  id: string
+  status: ChatActivityReplyStreamState
+  text: string
+  updated_at: number
 }
 
 interface ChatDispatchRow {
@@ -47,6 +75,13 @@ interface ChatDispatchRow {
   to_agent_id: string
 }
 
+interface ChatProgressRow {
+  created_at: number
+  from_agent_id: string
+  id: string
+  label: string
+}
+
 const DEFAULT_LIMIT = 200
 
 export const createChatActivityStore = (db: Database) => {
@@ -54,10 +89,10 @@ export const createChatActivityStore = (db: Database) => {
     const rows = db
       .prepare(
         `SELECT sequence, worker_id, from_agent_id, to_agent_id, created_at, type,
-                CASE WHEN type = 'user_input' THEN text ELSE NULL END AS text
+                CASE WHEN type IN ('user_input', 'orchestrator_reply') THEN text ELSE NULL END AS text
          FROM messages
          WHERE workspace_id = ?
-           AND type IN ('user_input', 'status')
+           AND type IN ('user_input', 'orchestrator_reply', 'status')
            AND created_at >= ?
          ORDER BY sequence ASC`
       )
@@ -67,11 +102,39 @@ export const createChatActivityStore = (db: Database) => {
       createdAt: row.created_at,
       fromAgentId: row.type === 'user_input' ? null : (row.from_agent_id ?? row.worker_id),
       id: `msg:${row.sequence}`,
-      kind: row.type === 'user_input' ? 'user_input' : 'agent_status',
+      kind:
+        row.type === 'user_input'
+          ? 'user_input'
+          : row.type === 'orchestrator_reply'
+            ? 'orchestrator_reply'
+            : 'agent_status',
       state: null,
-      text: row.type === 'user_input' ? (row.text ?? '') : null,
+      text:
+        row.type === 'user_input' || row.type === 'orchestrator_reply' ? (row.text ?? '') : null,
       toAgentId: row.type === 'user_input' ? row.worker_id : null,
       updatedAt: row.created_at,
+    }))
+  }
+
+  const listChatReplyStreams = (workspaceId: string, sinceMs: number): ChatActivityRecord[] => {
+    const rows = db
+      .prepare(
+        `SELECT id, from_agent_id, status, text, created_at, updated_at
+         FROM orchestrator_reply_streams
+         WHERE workspace_id = ? AND updated_at >= ?
+         ORDER BY created_at ASC`
+      )
+      .all(workspaceId, sinceMs) as ChatReplyStreamRow[]
+
+    return rows.map((row) => ({
+      createdAt: row.created_at,
+      fromAgentId: row.from_agent_id,
+      id: `reply-stream:${row.id}`,
+      kind: 'orchestrator_reply_stream',
+      state: row.status,
+      text: row.text,
+      toAgentId: null,
+      updatedAt: row.updated_at,
     }))
   }
 
@@ -108,6 +171,28 @@ export const createChatActivityStore = (db: Database) => {
     }))
   }
 
+  const listChatProgress = (workspaceId: string, sinceMs: number): ChatActivityRecord[] => {
+    const rows = db
+      .prepare(
+        `SELECT id, from_agent_id, label, created_at
+         FROM orchestrator_progress_events
+         WHERE workspace_id = ? AND created_at >= ?
+         ORDER BY created_at ASC`
+      )
+      .all(workspaceId, sinceMs) as ChatProgressRow[]
+
+    return rows.map((row) => ({
+      createdAt: row.created_at,
+      fromAgentId: row.from_agent_id,
+      id: `progress:${row.id}`,
+      kind: 'orchestrator_progress',
+      state: null,
+      text: row.label,
+      toAgentId: null,
+      updatedAt: row.created_at,
+    }))
+  }
+
   const listActivity = (
     workspaceId: string,
     options: ListChatActivityOptions = {}
@@ -116,7 +201,9 @@ export const createChatActivityStore = (db: Database) => {
     const sinceMs = options.sinceMs ?? 0
     const merged = [
       ...listChatMessages(workspaceId, sinceMs),
+      ...listChatReplyStreams(workspaceId, sinceMs),
       ...listChatDispatches(workspaceId, sinceMs),
+      ...listChatProgress(workspaceId, sinceMs),
     ].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
 
     if (options.sinceMs !== undefined) {

@@ -1,16 +1,21 @@
-import { useEffect, useRef } from 'react'
-
 import type { TeamListItem, WorkspaceSummary } from '../../../src/shared/types.js'
-import type { ChatActivityDispatchState, ChatActivityEntry } from '../api.js'
+import type { ChatActivityEntry } from '../api.js'
 import { useI18n } from '../i18n.js'
+import { AssistantReplyCard } from './AssistantReplyCard.js'
 import { resolveAgentName } from './agent-name.js'
-
-const dispatchPillTone: Record<ChatActivityDispatchState, string> = {
-  queued: 'pill--neutral',
-  submitted: 'pill--orange',
-  reported: 'pill--green',
-  cancelled: 'pill--red',
-}
+import { CoordinatingIndicator } from './CoordinatingIndicator.js'
+import { deriveCoordinatingStatus } from './coordinating-status.js'
+import { DispatchEventCard } from './DispatchEventCard.js'
+import {
+  OrchestratorProgressCard,
+  type OrchestratorProgressEntry,
+} from './OrchestratorProgressCard.js'
+import {
+  Conversation,
+  ConversationContent,
+  ConversationScrollButton,
+} from './shadcn-ai/ai/conversation.js'
+import { Message, MessageContent } from './shadcn-ai/ai/message.js'
 
 const formatTime = (ms: number) =>
   new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
@@ -27,17 +32,7 @@ export const ActivityFeed = ({ entries, workers, workspace }: ActivityFeedProps)
   const userLabel = t('console.you')
   const nameFor = (agentId: string | null) =>
     resolveAgentName(agentId, workspace, workers, orchestratorLabel, userLabel)
-  const dispatchStateLabel = (state: ChatActivityDispatchState) =>
-    t(`console.dispatchState.${state}`)
-  const bottomRef = useRef<HTMLDivElement | null>(null)
-
-  // v1: always snap to the newest event on any change. No "user is reading
-  // older messages, don't yank them down" tracking yet — entries.length is a
-  // simple, sufficient trigger for the common case of a live-following user.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: entries.length is the intentional re-scroll trigger
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView?.({ block: 'end' })
-  }, [entries.length])
+  const coordinatingStatus = deriveCoordinatingStatus(entries)
 
   if (entries.length === 0) {
     return (
@@ -51,60 +46,91 @@ export const ActivityFeed = ({ entries, workers, workspace }: ActivityFeedProps)
   }
 
   return (
-    <div
-      className="flex flex-1 flex-col gap-2 overflow-y-auto px-4 py-3"
-      data-testid="console-feed"
-    >
-      {entries.map((entry) => {
-        if (entry.kind === 'user_input') {
-          return (
-            <div
-              key={entry.id}
-              className="ml-auto max-w-[75%] rounded-lg px-3 py-2 text-sm"
-              style={{ background: 'var(--accent)', color: 'var(--text-inverted)' }}
-              data-testid="console-message-user"
-            >
-              <div className="whitespace-pre-wrap break-words">{entry.text}</div>
-              <div className="mt-1 text-right text-[10px] opacity-70">
-                {formatTime(entry.createdAt)}
+    <Conversation data-testid="console-feed">
+      <ConversationContent>
+        {entries.map((entry, index) => {
+          if (entry.kind === 'user_input') {
+            return (
+              <Message from="user" key={entry.id}>
+                <MessageContent data-testid="console-message-user">
+                  <div className="whitespace-pre-wrap break-words">{entry.text}</div>
+                  <div className="mt-1 text-right text-[10px] opacity-70">
+                    {formatTime(entry.createdAt)}
+                  </div>
+                </MessageContent>
+              </Message>
+            )
+          }
+
+          if (entry.kind === 'orchestrator_reply') {
+            return (
+              <AssistantReplyCard
+                key={entry.id}
+                fromName={nameFor(entry.fromAgentId)}
+                text={entry.text}
+                time={entry.createdAt}
+              />
+            )
+          }
+
+          if (entry.kind === 'orchestrator_reply_stream') {
+            return (
+              <AssistantReplyCard
+                key={entry.id}
+                fromName={nameFor(entry.fromAgentId)}
+                isStreaming={entry.state === 'streaming'}
+                text={entry.text}
+                time={entry.createdAt}
+              />
+            )
+          }
+
+          if (entry.kind === 'orchestrator_progress') {
+            // Render each adjacent run as one compact public timeline. A
+            // same-id transport update is already replaced by useChatActivity;
+            // this additionally prevents repeated adjacent labels from
+            // visually flooding the conversation.
+            if (entries[index - 1]?.kind === 'orchestrator_progress') return null
+            const runEnd = entries.findIndex(
+              (candidate, candidateIndex) =>
+                candidateIndex > index && candidate.kind !== 'orchestrator_progress'
+            )
+            const run = entries
+              .slice(index, runEnd === -1 ? undefined : runEnd)
+              .filter(
+                (candidate): candidate is OrchestratorProgressEntry =>
+                  candidate.kind === 'orchestrator_progress'
+              )
+            return <OrchestratorProgressCard entries={run} key={entry.id} />
+          }
+
+          if (entry.kind === 'agent_status') {
+            return (
+              <div
+                key={entry.id}
+                className="card flex items-center gap-2 self-start px-3 py-1.5 text-xs text-sec"
+                data-testid="console-event-status"
+              >
+                <span className="pill pill--neutral">{t('console.eventStatus')}</span>
+                <span className="text-pri">{nameFor(entry.fromAgentId)}</span>
+                <span className="text-ter">{formatTime(entry.createdAt)}</span>
               </div>
-            </div>
-          )
-        }
+            )
+          }
 
-        if (entry.kind === 'agent_status') {
           return (
-            <div
+            <DispatchEventCard
               key={entry.id}
-              className="card flex items-center gap-2 self-start px-3 py-1.5 text-xs text-sec"
-              data-testid="console-event-status"
-            >
-              <span className="pill pill--neutral">{t('console.eventStatus')}</span>
-              <span className="text-pri">{nameFor(entry.fromAgentId)}</span>
-              <span className="text-ter">{formatTime(entry.createdAt)}</span>
-            </div>
+              fromName={nameFor(entry.fromAgentId)}
+              state={entry.state}
+              toName={nameFor(entry.toAgentId)}
+              updatedAt={entry.updatedAt}
+            />
           )
-        }
-
-        return (
-          <div
-            key={entry.id}
-            className="card flex flex-wrap items-center gap-2 self-start px-3 py-1.5 text-xs text-sec"
-            data-testid="console-event-dispatch"
-          >
-            <span className={`pill ${dispatchPillTone[entry.state]}`}>
-              {dispatchStateLabel(entry.state)}
-            </span>
-            <span className="text-pri">{nameFor(entry.fromAgentId)}</span>
-            <span className="text-ter" aria-hidden>
-              →
-            </span>
-            <span className="text-pri">{nameFor(entry.toAgentId)}</span>
-            <span className="text-ter">{formatTime(entry.updatedAt)}</span>
-          </div>
-        )
-      })}
-      <div ref={bottomRef} data-testid="console-feed-bottom-sentinel" />
-    </div>
+        })}
+        <CoordinatingIndicator status={coordinatingStatus} />
+      </ConversationContent>
+      <ConversationScrollButton />
+    </Conversation>
   )
 }

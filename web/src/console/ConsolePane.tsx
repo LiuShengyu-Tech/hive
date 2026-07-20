@@ -1,11 +1,21 @@
-import { Terminal } from 'lucide-react'
-import { useState } from 'react'
+import { LoaderCircle, Terminal } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 
 import type { TeamListItem, WorkspaceSummary } from '../../../src/shared/types.js'
 import { sendUserInput } from '../api.js'
 import { useI18n } from '../i18n.js'
 import { ActivityFeed } from './ActivityFeed.js'
+import {
+  PromptInput,
+  PromptInputSubmit,
+  PromptInputTextarea,
+  PromptInputToolbar,
+  PromptInputTools,
+} from './shadcn-ai/ai/prompt-input.js'
 import { useChatActivity } from './useChatActivity.js'
+
+const COMPOSER_MIN_HEIGHT_PX = 38
+const COMPOSER_MAX_HEIGHT_PX = 160
 
 type ConsolePaneProps = {
   onOpenTerminal: () => void
@@ -23,6 +33,17 @@ export const ConsolePane = ({ onOpenTerminal, workers, workspace }: ConsolePaneP
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+
+  // Auto-grow up to a reasonable cap, then scroll internally — never lets a
+  // long paste push the feed/composer split off-screen.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: draft is the intentional re-measure trigger
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = `${COMPOSER_MIN_HEIGHT_PX}px`
+    el.style.height = `${Math.min(el.scrollHeight, COMPOSER_MAX_HEIGHT_PX)}px`
+  }, [draft])
 
   const handleSend = () => {
     const text = draft.trim()
@@ -64,31 +85,44 @@ export const ConsolePane = ({ onOpenTerminal, workers, workspace }: ConsolePaneP
           {error}
         </div>
       ) : null}
-      <div className="flex items-end gap-2 border-t border-d px-4 py-3">
-        <textarea
-          className="min-h-[38px] flex-1 resize-none rounded-md border border-d bg-1 px-3 py-2 text-sm text-pri outline-none focus:border-b1"
-          aria-label={t('console.inputPlaceholder')}
-          placeholder={t('console.inputPlaceholder')}
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey) {
-              event.preventDefault()
-              handleSend()
-            }
+      <div className="border-t border-d p-3">
+        <PromptInput
+          aria-busy={sending}
+          data-testid="console-composer"
+          onSubmit={(event) => {
+            event.preventDefault()
+            handleSend()
           }}
-          data-testid="console-input"
-        />
-        <button
-          type="button"
-          className="rounded-md px-3 py-2 text-sm font-medium disabled:opacity-50"
-          style={{ background: 'var(--accent)', color: 'var(--text-inverted)' }}
-          disabled={!draft.trim() || sending}
-          onClick={handleSend}
-          data-testid="console-send"
         >
-          {t('console.send')}
-        </button>
+          <PromptInputTextarea
+            ref={textareaRef}
+            aria-label={t('console.inputPlaceholder')}
+            aria-busy={sending}
+            placeholder={t('console.inputPlaceholder')}
+            value={draft}
+            disabled={sending}
+            onChange={(event) => setDraft(event.target.value)}
+            data-testid="console-input"
+          />
+          <PromptInputToolbar>
+            <PromptInputTools />
+            <PromptInputSubmit
+              status={sending ? 'submitted' : 'idle'}
+              disabled={!draft.trim() || sending}
+              aria-busy={sending}
+              data-testid="console-send"
+            >
+              {sending ? (
+                <>
+                  <LoaderCircle size={14} className="animate-spin" aria-hidden />
+                  <span>{t('console.composerSending')}</span>
+                </>
+              ) : (
+                t('console.send')
+              )}
+            </PromptInputSubmit>
+          </PromptInputToolbar>
+        </PromptInput>
       </div>
       {sendError ? (
         <div

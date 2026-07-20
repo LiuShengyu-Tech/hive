@@ -220,6 +220,118 @@ describe('team API authz (R1.4)', () => {
     }
   })
 
+  test('orchestrator reply succeeds (202), writes SQLite, and leaves worker state untouched', async () => {
+    const ctx = await setupHive()
+    try {
+      const orchToken = ctx.hive.store.peekAgentToken(ctx.orchestratorId)
+      if (!orchToken) {
+        throw new Error('Expected orchestrator token after start')
+      }
+      const workerBefore = ctx.hive.store.getWorker(ctx.workspaceId, ctx.worker.id)
+
+      const response = await fetch(`${ctx.baseUrl}/api/team/reply`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          project_id: ctx.workspaceId,
+          from_agent_id: ctx.orchestratorId,
+          token: orchToken,
+          text: 'Here is the answer you asked for.',
+        }),
+      })
+
+      expect(response.status).toBe(202)
+      await expect(response.json()).resolves.toEqual({ ok: true })
+      // No PTY forward, no dispatch/status/pending-count mutation.
+      expect(ctx.hive.store.getWorker(ctx.workspaceId, ctx.worker.id)).toEqual(workerBefore)
+      expect(ctx.hive.store.listDispatches(ctx.workspaceId)).toEqual([])
+      expect(
+        ctx.hive.store
+          .listMessagesForRecovery(ctx.workspaceId, 0)
+          .filter((item) => item.type === 'orchestrator_reply')
+      ).toEqual([expect.objectContaining({ text: 'Here is the answer you asked for.' })])
+      expect(ctx.hive.store.listChatActivity(ctx.workspaceId)).toContainEqual(
+        expect.objectContaining({
+          kind: 'orchestrator_reply',
+          text: 'Here is the answer you asked for.',
+          fromAgentId: ctx.orchestratorId,
+        })
+      )
+    } finally {
+      await ctx.hive.close()
+    }
+  })
+
+  test('rejects worker that invokes /api/team/reply (403) and records no reply', async () => {
+    const ctx = await setupHive()
+    try {
+      const workerToken = ctx.hive.store.peekAgentToken(ctx.worker.id)
+      if (!workerToken) {
+        throw new Error('Expected worker token after start')
+      }
+      const response = await fetch(`${ctx.baseUrl}/api/team/reply`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          project_id: ctx.workspaceId,
+          from_agent_id: ctx.worker.id,
+          token: workerToken,
+          text: 'worker impersonating a formal reply',
+        }),
+      })
+      expect(response.status).toBe(403)
+      expect(await response.json()).toMatchObject({ error: expect.stringContaining('coder') })
+      expect(
+        ctx.hive.store
+          .listMessagesForRecovery(ctx.workspaceId, 0)
+          .filter((item) => item.type === 'orchestrator_reply')
+      ).toEqual([])
+    } finally {
+      await ctx.hive.close()
+    }
+  })
+
+  test('rejects orchestrator token from workspace A used against workspace B for reply (401)', async () => {
+    const ctxA = await setupHive()
+    try {
+      const tokenA = ctxA.hive.store.peekAgentToken(ctxA.orchestratorId)
+      if (!tokenA) {
+        throw new Error('Expected orchestrator token after start')
+      }
+      const secondWorkspacePath = mkdtempSync(join(tmpdir(), 'hive-authz-reply-beta-'))
+      tempDirs.push(secondWorkspacePath)
+      const secondResponse = await fetch(`${ctxA.baseUrl}/api/workspaces`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          cookie: await getUiCookie(ctxA.baseUrl),
+        },
+        body: JSON.stringify({ name: 'Beta', path: secondWorkspacePath }),
+      })
+      expect(secondResponse.status).toBe(201)
+      const secondWorkspace = (await secondResponse.json()) as { id: string }
+
+      const response = await fetch(`${ctxA.baseUrl}/api/team/reply`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          project_id: secondWorkspace.id,
+          from_agent_id: ctxA.orchestratorId,
+          token: tokenA,
+          text: 'cross-workspace reply attempt',
+        }),
+      })
+      expect(response.status).toBe(401)
+      expect(
+        ctxA.hive.store
+          .listMessagesForRecovery(secondWorkspace.id, 0)
+          .filter((item) => item.type === 'orchestrator_reply')
+      ).toEqual([])
+    } finally {
+      await ctxA.hive.close()
+    }
+  })
+
   test('rejects orchestrator that invokes team report (403)', async () => {
     const ctx = await setupHive()
     try {

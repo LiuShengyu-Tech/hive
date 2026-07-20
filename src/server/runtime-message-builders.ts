@@ -12,6 +12,19 @@ export const createUserInputMessage = (
   workspaceId,
 })
 
+export const createOrchestratorReplyMessage = (
+  workspaceId: string,
+  orchestratorId: string,
+  text: string
+): MessageLogRecord => ({
+  createdAt: Date.now(),
+  fromAgentId: orchestratorId,
+  text,
+  type: 'orchestrator_reply',
+  workerId: orchestratorId,
+  workspaceId,
+})
+
 export const createSendMessage = (
   workspaceId: string,
   workerId: string,

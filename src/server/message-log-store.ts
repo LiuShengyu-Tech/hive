@@ -9,7 +9,14 @@ export interface MessageLogRecord {
   status?: string
   text: string
   toAgentId?: string
-  type: 'user_input' | 'send' | 'report' | 'status' | 'system_env_sync' | 'system_recovery_summary'
+  type:
+    | 'user_input'
+    | 'send'
+    | 'report'
+    | 'status'
+    | 'orchestrator_reply'
+    | 'system_env_sync'
+    | 'system_recovery_summary'
   workerId: string
   workspaceId: string
 }
@@ -46,11 +53,16 @@ interface StatusRecoveryMessage extends RecoveryMessageBase {
   type: 'status'
 }
 
+interface OrchestratorReplyRecoveryMessage extends RecoveryMessageBase {
+  type: 'orchestrator_reply'
+}
+
 export type RecoveryMessage =
   | UserInputRecoveryMessage
   | SendRecoveryMessage
   | ReportRecoveryMessage
   | StatusRecoveryMessage
+  | OrchestratorReplyRecoveryMessage
 
 interface MessageKindRow {
   type: 'send' | 'report'
@@ -65,7 +77,14 @@ interface MessageRow {
   status: string | null
   text: string | null
   to_agent_id: string | null
-  type: 'user_input' | 'send' | 'report' | 'status' | 'system_env_sync' | 'system_recovery_summary'
+  type:
+    | 'user_input'
+    | 'send'
+    | 'report'
+    | 'status'
+    | 'orchestrator_reply'
+    | 'system_env_sync'
+    | 'system_recovery_summary'
   worker_id: string
 }
 
@@ -142,6 +161,14 @@ export const createMessageLogStore = (db: Database) => {
             createdAt: typedRow.created_at,
             text: typedRow.text ?? '',
             type: 'user_input',
+          } satisfies RecoveryMessage
+        }
+
+        if (typedRow.type === 'orchestrator_reply') {
+          return {
+            createdAt: typedRow.created_at,
+            text: typedRow.text ?? '',
+            type: 'orchestrator_reply',
           } satisfies RecoveryMessage
         }
 

@@ -6,6 +6,8 @@ import type { LiveAgentRun } from './agent-runtime-types.js'
 import type { ChatActivityRecord, ListChatActivityOptions } from './chat-activity-store.js'
 import type { DispatchRecord, ListDispatchesOptions } from './dispatch-ledger-store.js'
 import type { RecoveryMessage } from './message-log-store.js'
+import type { ProgressRecord } from './orchestrator-progress-store.js'
+import type { ReplyStreamRecord } from './orchestrator-reply-stream-store.js'
 import type { PtyOutputBus } from './pty-output-bus.js'
 import { createRuntimeStoreLifecycle, createRuntimeStoreServices } from './runtime-store-helpers.js'
 import type { SettingsStore } from './settings-store.js'
@@ -28,6 +30,21 @@ interface RuntimeStore {
   deleteWorker: (workspaceId: string, workerId: string) => void
   renameWorker: (workspaceId: string, workerId: string, name: string) => AgentSummary
   recordUserInput: (workspaceId: string, orchestratorId: string, text: string) => void
+  replyTask: (workspaceId: string, orchestratorId: string, text: string) => void
+  startReplyStream: (workspaceId: string, orchestratorId: string, text: string) => ReplyStreamRecord
+  appendReplyStream: (
+    workspaceId: string,
+    orchestratorId: string,
+    streamId: string,
+    chunk: string
+  ) => ReplyStreamRecord
+  completeReplyStream: (
+    workspaceId: string,
+    orchestratorId: string,
+    streamId: string,
+    finalChunk: string
+  ) => ReplyStreamRecord
+  progressTask: (workspaceId: string, orchestratorId: string, label: string) => ProgressRecord
   dispatchTask: (
     workspaceId: string,
     workerId: string,
@@ -82,6 +99,9 @@ interface RuntimeStore {
   getLiveRun: (runId: string) => LiveAgentRun
   getActiveRunByAgentId: (workspaceId: string, agentId: string) => LiveAgentRun | undefined
   registerTasksListener: (listener: (workspaceId: string, content: string) => void) => () => void
+  registerChatActivityListener: (
+    listener: (workspaceId: string, entries: ChatActivityRecord[]) => void
+  ) => () => void
   listAgentRuns: (agentId: string) => PersistedAgentRun[]
   listMessagesForRecovery: (workspaceId: string, sinceMs: number) => RecoveryMessage[]
   peekAgentToken: (agentId: string) => string | undefined
@@ -157,12 +177,85 @@ export const createRuntimeStore = (options: RuntimeStoreOptions = {}): RuntimeSt
         services.workspaceStore.deleteWorker(workspaceId, workerId)
       })
     },
-    recordUserInput: services.teamOps.recordUserInput,
-    cancelTask: services.teamOps.cancelTask,
-    dispatchTask: services.teamOps.dispatchTask,
-    dispatchTaskByWorkerName: services.teamOps.dispatchTaskByWorkerName,
-    reportTask: services.teamOps.reportTask,
-    statusTask: services.teamOps.statusTask,
+    recordUserInput: (workspaceId, orchestratorId, text) => {
+      const sinceMs = Date.now()
+      services.teamOps.recordUserInput(workspaceId, orchestratorId, text)
+      lifecycle.publishChatActivitySince(workspaceId, sinceMs)
+    },
+    replyTask: (workspaceId, orchestratorId, text) => {
+      const sinceMs = Date.now()
+      services.teamOps.replyTask(workspaceId, orchestratorId, text)
+      lifecycle.publishChatActivitySince(workspaceId, sinceMs)
+    },
+    startReplyStream: (workspaceId, orchestratorId, text) => {
+      const sinceMs = Date.now()
+      const result = services.teamOps.startReplyStream(workspaceId, orchestratorId, text)
+      lifecycle.publishChatActivitySince(workspaceId, sinceMs)
+      return result
+    },
+    appendReplyStream: (workspaceId, orchestratorId, streamId, chunk) => {
+      const sinceMs = Date.now()
+      const result = services.teamOps.appendReplyStream(
+        workspaceId,
+        orchestratorId,
+        streamId,
+        chunk
+      )
+      lifecycle.publishChatActivitySince(workspaceId, sinceMs)
+      return result
+    },
+    completeReplyStream: (workspaceId, orchestratorId, streamId, finalChunk) => {
+      const sinceMs = Date.now()
+      const result = services.teamOps.completeReplyStream(
+        workspaceId,
+        orchestratorId,
+        streamId,
+        finalChunk
+      )
+      lifecycle.publishChatActivitySince(workspaceId, sinceMs)
+      return result
+    },
+    progressTask: (workspaceId, orchestratorId, label) => {
+      const sinceMs = Date.now()
+      const result = services.teamOps.progressTask(workspaceId, orchestratorId, label)
+      lifecycle.publishChatActivitySince(workspaceId, sinceMs)
+      return result
+    },
+    cancelTask: (workspaceId, dispatchId, input) => {
+      const sinceMs = Date.now()
+      const result = services.teamOps.cancelTask(workspaceId, dispatchId, input)
+      lifecycle.publishChatActivitySince(workspaceId, sinceMs)
+      return result
+    },
+    dispatchTask: async (workspaceId, workerId, text, input) => {
+      const sinceMs = Date.now()
+      const result = await services.teamOps.dispatchTask(workspaceId, workerId, text, input)
+      lifecycle.publishChatActivitySince(workspaceId, sinceMs)
+      return result
+    },
+    dispatchTaskByWorkerName: async (workspaceId, workerName, text, input) => {
+      const sinceMs = Date.now()
+      const result = await services.teamOps.dispatchTaskByWorkerName(
+        workspaceId,
+        workerName,
+        text,
+        input
+      )
+      lifecycle.publishChatActivitySince(workspaceId, sinceMs)
+      return result
+    },
+    reportTask: (workspaceId, workerId, input) => {
+      const sinceMs = Date.now()
+      const result = services.teamOps.reportTask(workspaceId, workerId, input)
+      lifecycle.publishChatActivitySince(workspaceId, sinceMs)
+      return result
+    },
+    statusTask: (workspaceId, workerId, input) => {
+      const sinceMs = Date.now()
+      const result = services.teamOps.statusTask(workspaceId, workerId, input)
+      lifecycle.publishChatActivitySince(workspaceId, sinceMs)
+      return result
+    },
     listDispatches: services.dispatchLedgerStore.listWorkspaceDispatches,
     listChatActivity: (workspaceId, options) =>
       services.chatActivityStore.listActivity(workspaceId, options),
@@ -196,6 +289,7 @@ export const createRuntimeStore = (options: RuntimeStoreOptions = {}): RuntimeSt
     getActiveRunByAgentId: (workspaceId, agentId) =>
       services.agentRuntime.getActiveRunByAgentId(workspaceId, agentId),
     registerTasksListener: lifecycle.registerTasksListener,
+    registerChatActivityListener: lifecycle.registerChatActivityListener,
     listAgentRuns: (agentId) => services.agentRuntime.listAgentRuns(agentId),
     listMessagesForRecovery: (workspaceId, sinceMs) =>
       services.messageLogStore.listMessagesForRecovery(workspaceId, sinceMs),

@@ -135,4 +135,75 @@ describe('ConsolePane', () => {
     expect(input).toHaveAccessibleName('Message the orchestrator…')
     expect(screen.getByLabelText('Message the orchestrator…')).toBe(input)
   })
+
+  test('Enter (no shift) sends the message', async () => {
+    renderConsole([])
+    const input = await screen.findByTestId('console-input')
+    fireEvent.change(input, { target: { value: 'Ship it' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    await waitFor(() => {
+      expect(sendUserInputMock).toHaveBeenCalledWith(workspace.id, 'Ship it')
+    })
+  })
+
+  test('Shift+Enter does not send', async () => {
+    renderConsole([])
+    const input = await screen.findByTestId('console-input')
+    fireEvent.change(input, { target: { value: 'Line one' } })
+    fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
+
+    // Give any (incorrect) async send a tick to fire before asserting absence.
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(sendUserInputMock).not.toHaveBeenCalled()
+    expect((input as HTMLTextAreaElement).value).toBe('Line one')
+  })
+
+  test('disables the composer and shows a busy affordance while sending, then re-enables', async () => {
+    let resolveSend!: () => void
+    sendUserInputMock.mockReturnValue(
+      new Promise<void>((resolve) => {
+        resolveSend = resolve
+      })
+    )
+    listChatActivityMock.mockResolvedValue([])
+    render(
+      <I18nProvider>
+        <ConsolePane onOpenTerminal={vi.fn()} workers={workers} workspace={workspace} />
+      </I18nProvider>
+    )
+
+    const input = await screen.findByTestId('console-input')
+    fireEvent.change(input, { target: { value: 'Long-running send' } })
+    const sendButton = screen.getByTestId('console-send')
+    fireEvent.click(sendButton)
+
+    await waitFor(() => {
+      expect(input).toBeDisabled()
+      expect(input).toHaveAttribute('aria-busy', 'true')
+      expect(sendButton).toBeDisabled()
+      expect(sendButton).toHaveAttribute('aria-busy', 'true')
+      expect(sendButton).toHaveTextContent('Sending…')
+    })
+
+    resolveSend()
+
+    await waitFor(() => {
+      expect(input).not.toBeDisabled()
+      expect(input).toHaveAttribute('aria-busy', 'false')
+      expect(sendButton).toHaveTextContent('Send')
+    })
+  })
+
+  test('a failed send re-enables the composer, keeps the draft, and surfaces the error', async () => {
+    renderConsole([])
+    sendUserInputMock.mockRejectedValueOnce(new Error('network down'))
+    const input = await screen.findByTestId('console-input')
+    fireEvent.change(input, { target: { value: 'Retry me' } })
+    fireEvent.click(screen.getByTestId('console-send'))
+
+    expect(await screen.findByTestId('console-send-error')).toHaveTextContent('network down')
+    expect(input).not.toBeDisabled()
+    expect((input as HTMLTextAreaElement).value).toBe('Retry me')
+  })
 })
