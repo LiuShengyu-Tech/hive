@@ -19,7 +19,7 @@ type OrchestratorPaneProps = {
   onRestart: () => void
 }
 
-const StartingBody = () => {
+export const StartingBody = () => {
   const { t } = useI18n()
   return (
     <div data-testid="orchestrator-starting-body" className="flex flex-1">
@@ -32,7 +32,7 @@ const StartingBody = () => {
   )
 }
 
-const StoppedBody = ({ onStart }: { onStart: () => void }) => {
+export const StoppedBody = ({ onStart }: { onStart: () => void }) => {
   const { t } = useI18n()
   return (
     <div data-testid="orchestrator-stopped-body" className="flex flex-1">
@@ -55,7 +55,7 @@ const StoppedBody = ({ onStart }: { onStart: () => void }) => {
   )
 }
 
-const FailedBody = ({
+export const FailedBody = ({
   error,
   onRemoveWorkspace,
   onRestart,

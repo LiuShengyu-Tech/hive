@@ -182,16 +182,9 @@ const getWorkspaceRow = async (name: string) => {
   return row as HTMLElement
 }
 
-// Console is the default landing view; the shell terminal panel lives behind
-// the "Diagnostic terminal" entry point.
-const enterDiagnostics = async () => {
-  fireEvent.click(await screen.findByTestId('console-open-diagnostics'))
-}
-
 describe('app shell terminal flow with real server', () => {
   test('starts an additional shell immediately even when the shell agent id already exists', async () => {
     render(<App />)
-    await enterDiagnostics()
 
     fireEvent.click(await screen.findByTestId('open-workspace-shell'))
     await waitFor(() => expect(shellStarts).toHaveLength(1))
@@ -208,7 +201,6 @@ describe('app shell terminal flow with real server', () => {
   test('waits for the close request before reopening the last shell', async () => {
     delayShellDeletes = true
     render(<App />)
-    await enterDiagnostics()
 
     const terminalButton = await screen.findByTestId('open-workspace-shell')
     fireEvent.click(terminalButton)
@@ -235,7 +227,6 @@ describe('app shell terminal flow with real server', () => {
   test('waits for a closing shell before the bottom-panel plus starts another shell', async () => {
     delayShellDeletes = true
     render(<App />)
-    await enterDiagnostics()
 
     fireEvent.click(await screen.findByTestId('open-workspace-shell'))
     await waitFor(() => expect(shellStarts).toHaveLength(1))
@@ -272,7 +263,6 @@ describe('app shell terminal flow with real server', () => {
     delayShellStarts = true
 
     render(<App />)
-    await enterDiagnostics()
 
     fireEvent.click(await screen.findByTestId('open-workspace-shell'))
     await waitFor(() => expect(releaseDelayedShellStart).toBeDefined())
@@ -285,7 +275,6 @@ describe('app shell terminal flow with real server', () => {
           .find((button) => button.classList.contains('ws-row'))
       ).toHaveAttribute('aria-current', 'true')
     })
-    await enterDiagnostics()
 
     releaseDelayedShellStart?.()
     await waitFor(() => expect(shellStarts).toHaveLength(1))

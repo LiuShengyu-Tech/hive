@@ -148,10 +148,6 @@ afterEach(() => {
   window.localStorage.clear()
 })
 
-// Terminal panel interactions live behind the "Diagnostic terminal" entry
-// point now that Console is the default view.
-const openDiagnostics = () => fireEvent.click(screen.getByTestId('console-open-diagnostics'))
-
 describe('WorkspaceDetail shell terminal button', () => {
   test('starts a workspace shell when there is no shell tab or shell run', async () => {
     const run = shellRun()
@@ -159,7 +155,6 @@ describe('WorkspaceDetail shell terminal button', () => {
     vi.mocked(startWorkspaceShell).mockResolvedValue(run)
 
     const view = renderWorkspaceDetail({ onShellRunStarted })
-    openDiagnostics()
     fireEvent.click(screen.getByTestId('open-workspace-shell'))
 
     expect(startWorkspaceShell).toHaveBeenCalledTimes(1)
@@ -177,7 +172,6 @@ describe('WorkspaceDetail shell terminal button', () => {
     const shell = shellRun()
 
     renderWorkspaceDetail({ terminalRuns: [shell] })
-    openDiagnostics()
     fireEvent.click(screen.getByTestId('open-workspace-shell'))
 
     const panel = await screen.findByTestId('terminal-bottom-panel')
@@ -199,7 +193,6 @@ describe('WorkspaceDetail shell terminal button', () => {
     )
 
     renderWorkspaceDetail({ terminalRuns: [shell] })
-    openDiagnostics()
     const panel = await screen.findByTestId('terminal-bottom-panel')
     expect(
       within(panel).getByTestId(`terminal-panel-slot-shell-${shell.run_id}`)
@@ -235,7 +228,6 @@ describe('WorkspaceDetail shell terminal button', () => {
     vi.mocked(startWorkspaceShell).mockResolvedValue(run)
 
     const view = renderWorkspaceDetail({ terminalRuns: [closingRun] })
-    openDiagnostics()
     const panel = await screen.findByTestId('terminal-bottom-panel')
     fireEvent.click(within(panel).getByTestId(`terminal-tab-close-shell:${closingRun.run_id}`))
     fireEvent.click(screen.getByTestId('open-workspace-shell'))
@@ -272,7 +264,6 @@ describe('WorkspaceDetail shell terminal button', () => {
     window.localStorage.setItem(`hive.terminal-panel.active.${workspace.id}`, `worker:${worker.id}`)
 
     renderWorkspaceDetail({ terminalRuns: [workerRun(), shell] })
-    openDiagnostics()
     const panel = await screen.findByTestId('terminal-bottom-panel')
     expect(within(panel).queryByTestId(`terminal-panel-slot-worker-${worker.id}`)).toBeNull()
     expect(
@@ -297,7 +288,6 @@ describe('WorkspaceDetail shell terminal button', () => {
       .mockResolvedValueOnce(ws2Run)
 
     const view = renderWorkspaceDetail()
-    openDiagnostics()
     fireEvent.click(screen.getByTestId('open-workspace-shell'))
     expect(startWorkspaceShell).toHaveBeenCalledWith(workspace.id)
 
@@ -312,7 +302,6 @@ describe('WorkspaceDetail shell terminal button', () => {
     expect(storedTabs ?? '').not.toContain(lateWs1Run.run_id)
     expect(screen.queryByTestId('terminal-bottom-panel')).not.toBeInTheDocument()
 
-    openDiagnostics()
     fireEvent.click(screen.getByTestId('open-workspace-shell'))
     expect(startWorkspaceShell).toHaveBeenCalledTimes(2)
     expect(startWorkspaceShell).toHaveBeenLastCalledWith(workspaceTwo.id)
@@ -328,7 +317,6 @@ describe('WorkspaceDetail shell terminal button', () => {
     vi.mocked(startWorkspaceShell).mockReturnValue(new Promise(() => {}))
 
     renderWorkspaceDetail()
-    openDiagnostics()
     const terminalButton = screen.getByTestId('open-workspace-shell')
     fireEvent.click(terminalButton)
     fireEvent.click(terminalButton)
@@ -342,14 +330,12 @@ describe('WorkspaceDetail shell terminal button', () => {
     vi.mocked(startWorkspaceShell).mockReturnValueOnce(ws1Start.promise)
 
     const view = renderWorkspaceDetail({ onShellRunStarted })
-    openDiagnostics()
     fireEvent.click(screen.getByTestId('open-workspace-shell'))
     expect(startWorkspaceShell).toHaveBeenCalledTimes(1)
     expect(startWorkspaceShell).toHaveBeenLastCalledWith(workspace.id)
 
     view.rerender(workspaceDetailUi({ selectedWorkspace: workspaceTwo, terminalRuns: [] }))
     view.rerender(workspaceDetailUi({ selectedWorkspace: workspace, terminalRuns: [] }))
-    openDiagnostics()
     fireEvent.click(screen.getByTestId('open-workspace-shell'))
 
     expect(startWorkspaceShell).toHaveBeenCalledTimes(1)
@@ -380,7 +366,6 @@ describe('WorkspaceDetail shell terminal button', () => {
     vi.mocked(startWorkspaceShell).mockResolvedValue(startedRun)
 
     const view = renderWorkspaceDetail()
-    openDiagnostics()
     fireEvent.click(screen.getByTestId('open-workspace-shell'))
     await waitFor(() => {
       expect(startWorkspaceShell).toHaveBeenCalledTimes(1)
@@ -393,19 +378,57 @@ describe('WorkspaceDetail shell terminal button', () => {
   })
 })
 
-describe('WorkspaceDetail console / diagnostics toggle', () => {
-  test('defaults to the console pane and returns to it after visiting diagnostics', () => {
+describe('WorkspaceDetail console shell + Orchestrator CMD modal', () => {
+  test('renders Console in place of the old Orchestrator pane, with Workers pane and terminal tabs always visible', () => {
     renderWorkspaceDetail()
 
-    expect(screen.getByTestId('console-pane')).toBeInTheDocument()
-    expect(screen.queryByTestId('orchestrator-pane-shell')).not.toBeInTheDocument()
-
-    openDiagnostics()
-    expect(screen.queryByTestId('console-pane')).not.toBeInTheDocument()
+    // Console occupies the left slot (former OrchestratorPane spot) — same
+    // shell wrapper, splitter, and width as before.
     expect(screen.getByTestId('orchestrator-pane-shell')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByTestId('diagnostics-back-to-console'))
     expect(screen.getByTestId('console-pane')).toBeInTheDocument()
-    expect(screen.queryByTestId('orchestrator-pane-shell')).not.toBeInTheDocument()
+    expect(screen.getByTestId('pane-splitter')).toBeInTheDocument()
+
+    // The right side (Workers pane + terminal tabs) is always rendered now —
+    // no more full-page "Diagnostic terminal" toggle required to reach it.
+    expect(screen.getByTestId('open-workspace-shell')).toBeInTheDocument()
+
+    // The old full-page diagnostics toggle is gone entirely.
+    expect(screen.queryByTestId('console-open-diagnostics')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('diagnostics-back-to-console')).not.toBeInTheDocument()
+  })
+
+  test('CMD button opens the Orchestrator terminal modal and the close button returns to Chat', async () => {
+    renderWorkspaceDetail()
+
+    expect(screen.queryByTestId('orchestrator-modal')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('console-open-terminal'))
+
+    const modal = await screen.findByTestId('orchestrator-modal')
+    expect(modal).toBeInTheDocument()
+    // Chat stays mounted underneath the popup.
+    expect(screen.getByTestId('console-pane')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId('orchestrator-modal-close'))
+    await waitFor(() => {
+      expect(screen.queryByTestId('orchestrator-modal')).not.toBeInTheDocument()
+    })
+    expect(screen.getByTestId('console-pane')).toBeInTheDocument()
+  })
+
+  test('renders a single orch-pty portal target while the CMD modal is open and running', async () => {
+    const run = {
+      agent_id: `${workspace.id}:orchestrator`,
+      agent_name: 'Orchestrator',
+      run_id: 'orch-run-1',
+      status: 'running',
+    }
+    renderWorkspaceDetail({ terminalRuns: [run] })
+
+    fireEvent.click(screen.getByTestId('console-open-terminal'))
+    await screen.findByTestId('orchestrator-modal')
+
+    const ptyTargets = document.querySelectorAll(`#orch-pty-${run.run_id}`)
+    expect(ptyTargets).toHaveLength(1)
+    expect(ptyTargets[0]).toHaveAttribute('data-pty-slot', 'orchestrator')
   })
 })

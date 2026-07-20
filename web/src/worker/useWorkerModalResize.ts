@@ -1,6 +1,6 @@
 import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useState } from 'react'
 
-const STORAGE_KEY = 'hive.worker-modal.width'
+const DEFAULT_STORAGE_KEY = 'hive.worker-modal.width'
 export const WORKER_MODAL_MIN = 480
 const WORKER_MODAL_DEFAULT_RATIO = 0.5
 
@@ -16,9 +16,9 @@ const computeViewportDefault = (): number => {
   return clampToViewport(Math.round(window.innerWidth * WORKER_MODAL_DEFAULT_RATIO))
 }
 
-const readStored = (): number => {
+const readStored = (storageKey: string): number => {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(storageKey)
     if (!raw) return computeViewportDefault()
     const parsed = Number.parseInt(raw, 10)
     return Number.isFinite(parsed) ? clampToViewport(parsed) : computeViewportDefault()
@@ -28,24 +28,25 @@ const readStored = (): number => {
 }
 
 /**
- * Drives the WorkerModal's resize handles. The modal is centered (grid
- * place-items-center), so widening = handle moves outward, which means
- * dragging from either edge changes width by 2× the cursor delta. Width is
- * persisted to localStorage and clamped to viewport on every render so that
- * resizing the browser doesn't leave the modal stranded wider than the
- * viewport.
+ * Drives a centered, resizable modal's resize handles (WorkerModal,
+ * OrchestratorTerminalModal). The modal is centered (grid place-items-center),
+ * so widening = handle moves outward, which means dragging from either edge
+ * changes width by 2× the cursor delta. Width is persisted to localStorage
+ * (under `storageKey`, so each modal kind remembers its own width) and
+ * clamped to viewport on every render so that resizing the browser doesn't
+ * leave the modal stranded wider than the viewport.
  */
-export const useWorkerModalResize = () => {
-  const [width, setWidth] = useState<number>(() => readStored())
+export const useWorkerModalResize = (storageKey: string = DEFAULT_STORAGE_KEY) => {
+  const [width, setWidth] = useState<number>(() => readStored(storageKey))
   const [resizing, setResizing] = useState(false)
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, String(Math.round(width)))
+      localStorage.setItem(storageKey, String(Math.round(width)))
     } catch {
       // localStorage unavailable — keep in-memory value.
     }
-  }, [width])
+  }, [width, storageKey])
 
   // Re-clamp when viewport shrinks so the modal can't exceed available space.
   useEffect(() => {

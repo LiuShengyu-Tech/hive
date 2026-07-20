@@ -1402,6 +1402,14 @@ html, body {
   align-self: flex-start;
 }
 
+/* Activity pill — a second, quieter status line below the public
+   idle/working/stopped pill. Slightly dimmed so it reads as supplementary
+   detail, never competes with the primary status for attention. */
+.worker-card__activity {
+  align-self: flex-start;
+  opacity: 0.82;
+}
+
 .worker-card-shell:hover .worker-card__actions,
 .worker-card-shell:focus-within .worker-card__actions {
   opacity: 1;

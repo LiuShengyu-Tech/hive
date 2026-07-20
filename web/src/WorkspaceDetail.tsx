@@ -1,4 +1,3 @@
-import { ArrowLeft } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
 
 import type { TeamListItem, WorkspaceSummary } from '../../src/shared/types.js'
@@ -17,7 +16,6 @@ import { findRunByAgentId } from './terminal/useTerminalRuns.js'
 import { useWorkspaceShellLauncher } from './terminal/useWorkspaceShellLauncher.js'
 import { useToast } from './ui/useToast.js'
 import { usePaneSplit } from './usePaneSplit.js'
-import { OrchestratorPane } from './worker/OrchestratorPane.js'
 import { useOrchestratorPaneState } from './worker/useOrchestratorPaneState.js'
 import type { WorkerActions } from './worker/useWorkerActions.js'
 import { useWorkerComposer } from './worker/useWorkerComposer.js'
@@ -29,6 +27,11 @@ const AddWorkerDialog = lazy(() =>
 )
 const WorkerModal = lazy(() =>
   import('./worker/WorkerModal.js').then((module) => ({ default: module.WorkerModal }))
+)
+const OrchestratorTerminalModal = lazy(() =>
+  import('./worker/OrchestratorTerminalModal.js').then((module) => ({
+    default: module.OrchestratorTerminalModal,
+  }))
 )
 
 type WorkspaceDetailProps = {
@@ -73,7 +76,7 @@ export const WorkspaceDetail = ({
   const [startWorkerError, setStartWorkerError] = useState<string | null>(null)
   const [startingWorkerId, setStartingWorkerId] = useState<string | null>(null)
   const [terminalPanelHidden, setTerminalPanelHidden] = useState(false)
-  const [consoleMode, setConsoleMode] = useState(true)
+  const [orchestratorModalOpen, setOrchestratorModalOpen] = useState(false)
   const toast = useToast()
   const composer = useWorkerComposer({
     createWorker: onCreateWorker,
@@ -148,7 +151,7 @@ export const WorkspaceDetail = ({
     setStartWorkerError(null)
     setStartingWorkerId(null)
     setTerminalPanelHidden(false)
-    setConsoleMode(true)
+    setOrchestratorModalOpen(false)
   }, [workspace?.id])
 
   if (!workspace) {
@@ -217,98 +220,86 @@ export const WorkspaceDetail = ({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" style={{ background: 'var(--bg-2)' }}>
       <WorkspaceNotifications terminalRuns={terminalRuns} workers={workers} workspace={workspace} />
-      {consoleMode ? (
-        <ConsolePane
-          onOpenDiagnostics={() => setConsoleMode(false)}
-          workers={workers}
-          workspace={workspace}
+      <div ref={split.containerRef} className="relative flex min-h-0 flex-1">
+        <div
+          className="flex min-w-[480px] shrink-0 flex-col"
+          style={{ width: orchWidth }}
+          data-testid="orchestrator-pane-shell"
+        >
+          <ConsolePane
+            onOpenTerminal={() => setOrchestratorModalOpen(true)}
+            workers={workers}
+            workspace={workspace}
+          />
+        </div>
+        {/* biome-ignore lint/a11y/useSemanticElements: <hr> can't host pointer/keyboard handlers and the visible accent line; aria role="separator" is the canonical resize-handle role */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={t('workerPane.resize')}
+          aria-valuenow={Math.round(split.orchPct * 100)}
+          aria-valuemin={30}
+          aria-valuemax={78}
+          tabIndex={0}
+          className="pane-splitter"
+          style={{ left: `calc(${orchWidth} - 4px)` }}
+          data-dragging={split.dragging || undefined}
+          data-testid="pane-splitter"
+          onPointerDown={split.beginDrag}
+          onKeyDown={split.onKeyDown}
         />
-      ) : (
-        <>
-          <div className="flex items-center gap-2 border-b border-d px-4 py-2">
-            <button
-              type="button"
-              className="flex items-center gap-1.5 rounded-md border border-d px-2.5 py-1 text-xs text-sec hover:border-b1 hover:text-pri"
-              onClick={() => setConsoleMode(true)}
-              data-testid="diagnostics-back-to-console"
-            >
-              <ArrowLeft size={13} aria-hidden />
-              {t('console.title')}
-            </button>
-          </div>
-          <div ref={split.containerRef} className="relative flex min-h-0 flex-1">
-            <div
-              className="flex min-w-[480px] shrink-0 flex-col"
-              style={{ width: orchWidth }}
-              data-testid="orchestrator-pane-shell"
-            >
-              <OrchestratorPane
-                state={orchestrator.state}
-                onStop={orchestrator.stop}
-                onRemoveWorkspace={() => {
-                  void onDeleteWorkspace(workspace).catch((error: unknown) => {
-                    const message = error instanceof Error ? error.message : String(error)
-                    toast.show({ kind: 'error', message: `Delete failed: ${message}` })
-                  })
-                }}
-                onStart={orchestrator.start}
-                onRestart={orchestrator.restart}
-              />
-            </div>
-            {/* biome-ignore lint/a11y/useSemanticElements: <hr> can't host pointer/keyboard handlers and the visible accent line; aria role="separator" is the canonical resize-handle role */}
-            <div
-              role="separator"
-              aria-orientation="vertical"
-              aria-label={t('workerPane.resize')}
-              aria-valuenow={Math.round(split.orchPct * 100)}
-              aria-valuemin={30}
-              aria-valuemax={78}
-              tabIndex={0}
-              className="pane-splitter"
-              style={{ left: `calc(${orchWidth} - 4px)` }}
-              data-dragging={split.dragging || undefined}
-              data-testid="pane-splitter"
-              onPointerDown={split.beginDrag}
-              onKeyDown={split.onKeyDown}
+        <div className="relative flex min-w-0 flex-1 flex-col">
+          <WorkersPane
+            onAddWorkerClick={() => setComposerOpen(true)}
+            onDeleteWorker={handleDeleteWorker}
+            onOpenShellTerminal={openShellTerminal}
+            onOpenWorker={(worker) => setActiveWorkerId(worker.id)}
+            onRenameWorker={handleRenameWorker}
+            onStartWorker={handleStartWorker}
+            startingWorkerId={startingWorkerId}
+            terminalRuns={terminalRuns}
+            workers={workers}
+          />
+          {terminalPanelHidden ? null : (
+            <TerminalBottomPanel
+              tabs={shellPanelTabs}
+              activeId={panelTabs.activeId}
+              scopeKey={workspace.id}
+              onSelect={panelTabs.setActive}
+              onClose={(tabId) => {
+                if (tabId.startsWith('shell:')) {
+                  closeShellTab(tabId.slice('shell:'.length))
+                }
+                panelTabs.closeTab(tabId)
+              }}
+              onClosePanel={() => setTerminalPanelHidden(true)}
+              onNewShell={startNewShellFromPanel}
+              newShellPending={shellStarting}
+              onStartWorker={(workerId) => {
+                const worker = workers.find((w) => w.id === workerId)
+                if (worker) handleStartWorker(worker)
+              }}
+              startingWorkerId={startingWorkerId}
             />
-            <div className="relative flex min-w-0 flex-1 flex-col">
-              <WorkersPane
-                onAddWorkerClick={() => setComposerOpen(true)}
-                onDeleteWorker={handleDeleteWorker}
-                onOpenShellTerminal={openShellTerminal}
-                onOpenWorker={(worker) => setActiveWorkerId(worker.id)}
-                onRenameWorker={handleRenameWorker}
-                onStartWorker={handleStartWorker}
-                startingWorkerId={startingWorkerId}
-                terminalRuns={terminalRuns}
-                workers={workers}
-              />
-              {terminalPanelHidden ? null : (
-                <TerminalBottomPanel
-                  tabs={shellPanelTabs}
-                  activeId={panelTabs.activeId}
-                  scopeKey={workspace.id}
-                  onSelect={panelTabs.setActive}
-                  onClose={(tabId) => {
-                    if (tabId.startsWith('shell:')) {
-                      closeShellTab(tabId.slice('shell:'.length))
-                    }
-                    panelTabs.closeTab(tabId)
-                  }}
-                  onClosePanel={() => setTerminalPanelHidden(true)}
-                  onNewShell={startNewShellFromPanel}
-                  newShellPending={shellStarting}
-                  onStartWorker={(workerId) => {
-                    const worker = workers.find((w) => w.id === workerId)
-                    if (worker) handleStartWorker(worker)
-                  }}
-                  startingWorkerId={startingWorkerId}
-                />
-              )}
-            </div>
-          </div>
-        </>
-      )}
+          )}
+        </div>
+      </div>
+      {orchestratorModalOpen ? (
+        <Suspense fallback={null}>
+          <OrchestratorTerminalModal
+            onClose={() => setOrchestratorModalOpen(false)}
+            onRemoveWorkspace={() => {
+              void onDeleteWorkspace(workspace).catch((error: unknown) => {
+                const message = error instanceof Error ? error.message : String(error)
+                toast.show({ kind: 'error', message: `Delete failed: ${message}` })
+              })
+            }}
+            onRestart={orchestrator.restart}
+            onStart={orchestrator.start}
+            state={orchestrator.state}
+          />
+        </Suspense>
+      ) : null}
       {activeWorker ? (
         <Suspense fallback={null}>
           <WorkerModal

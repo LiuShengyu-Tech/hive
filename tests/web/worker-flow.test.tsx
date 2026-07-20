@@ -58,14 +58,6 @@ let uiCookie = ''
 
 const WORKER_FLOW_TIMEOUT_MS = 5000
 
-// Console is the default landing view; the worker grid / terminal layout
-// lives behind the "Diagnostic terminal" entry point.
-const enterDiagnostics = async () => {
-  fireEvent.click(
-    await screen.findByTestId('console-open-diagnostics', {}, { timeout: WORKER_FLOW_TIMEOUT_MS })
-  )
-}
-
 const openAddWorkerDialog = async (label = 'Add team member') => {
   fireEvent.click(
     await screen.findByTestId('add-worker-trigger', {}, { timeout: WORKER_FLOW_TIMEOUT_MS })
@@ -166,7 +158,6 @@ afterEach(async () => {
 describe('worker flow with real server', () => {
   test('Add Worker dialog creates a card with role badge + status dot', async () => {
     render(<App />)
-    await enterDiagnostics()
 
     expect(
       await screen.findByText('Team members', {}, { timeout: WORKER_FLOW_TIMEOUT_MS })
@@ -246,7 +237,6 @@ describe('worker flow with real server', () => {
 
   test('Add Worker dialog shows role instructions and saves an edited prompt', async () => {
     render(<App />)
-    await enterDiagnostics()
 
     const dialog = await openAddWorkerDialog()
     const instructions = await within(dialog).findByLabelText('Role instructions')
@@ -290,7 +280,6 @@ describe('worker flow with real server', () => {
 
   test('Add Worker random name follows the selected Chinese language', async () => {
     render(<App />)
-    await enterDiagnostics()
 
     await screen.findByTestId('add-worker-trigger', {}, { timeout: WORKER_FLOW_TIMEOUT_MS })
     fireEvent.click(screen.getByRole('button', { name: 'Switch language to 中文' }))
@@ -307,7 +296,6 @@ describe('worker flow with real server', () => {
 
   test('Add Worker dialog can run a generic full startup command without preset semantics', async () => {
     render(<App />)
-    await enterDiagnostics()
 
     const dialog = await openAddWorkerDialog()
     fireEvent.change(within(dialog).getByPlaceholderText('e.g. Alice'), {
@@ -347,7 +335,6 @@ describe('worker flow with real server', () => {
 
   test('Add Worker dialog keeps selected CLI semantics for startup aliases', async () => {
     render(<App />)
-    await enterDiagnostics()
 
     const dialog = await openAddWorkerDialog()
     fireEvent.change(within(dialog).getByPlaceholderText('e.g. Alice'), {
@@ -388,7 +375,6 @@ describe('worker flow with real server', () => {
   test('new member opens with its PTY before terminal-runs polling catches up', async () => {
     stubFetchWithEmptyTerminalRuns()
     render(<App />)
-    await enterDiagnostics()
 
     const dialog = await openAddWorkerDialog()
     fireEvent.change(within(dialog).getByPlaceholderText('e.g. Alice'), {
@@ -433,7 +419,6 @@ describe('worker flow with real server', () => {
     expect(response.status).toBe(201)
 
     render(<App />)
-    await enterDiagnostics()
 
     const card = await screen.findByRole('button', { name: /^Open Bob$/ })
     expect(within(card).getByText('stopped')).toBeInTheDocument()

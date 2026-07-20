@@ -11,6 +11,9 @@ import { I18nProvider } from '../../web/src/i18n.js'
 const { listChatActivityMock, sendUserInputMock, getWorkspaceTasksMock } = vi.hoisted(() => ({
   listChatActivityMock: vi.fn(),
   sendUserInputMock: vi.fn(),
+  // Mocked (not asserted-away by unavailability) so a regression that brings
+  // back ConsolePane's own tasks poll fails loudly via the "never called"
+  // assertion below, instead of silently hitting the real network layer.
   getWorkspaceTasksMock: vi.fn(),
 }))
 
@@ -42,19 +45,14 @@ const workers: TeamListItem[] = [
 
 const SECRET_DISPATCH_TEXT = 'internal-dispatch-instructions-should-not-render'
 
-const renderConsole = (entries: ChatActivityEntry[], onOpenDiagnostics = vi.fn()) => {
+const renderConsole = (entries: ChatActivityEntry[], onOpenTerminal = vi.fn()) => {
   listChatActivityMock.mockResolvedValue(entries)
-  getWorkspaceTasksMock.mockResolvedValue({ content: '- [ ] one\n- [x] two\n' })
   sendUserInputMock.mockResolvedValue(undefined)
   return {
-    onOpenDiagnostics,
+    onOpenTerminal,
     ...render(
       <I18nProvider>
-        <ConsolePane
-          onOpenDiagnostics={onOpenDiagnostics}
-          workers={workers}
-          workspace={workspace}
-        />
+        <ConsolePane onOpenTerminal={onOpenTerminal} workers={workers} workspace={workspace} />
       </I18nProvider>
     ),
   }
@@ -114,19 +112,21 @@ describe('ConsolePane', () => {
     })
   })
 
-  test('opens the diagnostic terminal via the entry point button', async () => {
-    const onOpenDiagnostics = vi.fn()
-    renderConsole([], onOpenDiagnostics)
+  test('opens the Orchestrator terminal modal via the CMD button', async () => {
+    const onOpenTerminal = vi.fn()
+    renderConsole([], onOpenTerminal)
 
-    fireEvent.click(await screen.findByTestId('console-open-diagnostics'))
-    expect(onOpenDiagnostics).toHaveBeenCalledTimes(1)
+    fireEvent.click(await screen.findByTestId('console-open-terminal'))
+    expect(onOpenTerminal).toHaveBeenCalledTimes(1)
   })
 
-  test('shows agent status and open task count in the side panel', async () => {
+  test('no longer renders its own member/task sidebar or polls tasks — WorkersPane is the sole status area', async () => {
     renderConsole([])
-    const panel = await screen.findByTestId('console-agent-panel')
-    expect(panel).toHaveTextContent('Alice')
-    expect(await screen.findByTestId('console-open-task-count')).toHaveTextContent('1')
+    await screen.findByTestId('console-feed-empty')
+
+    expect(screen.queryByTestId('console-agent-panel')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('console-open-task-count')).not.toBeInTheDocument()
+    expect(getWorkspaceTasksMock).not.toHaveBeenCalled()
   })
 
   test('the composer textarea has an accessible label', async () => {

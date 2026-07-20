@@ -4,6 +4,7 @@ import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import type { TeamListItem } from '../../../src/shared/types.js'
 import { useI18n } from '../i18n.js'
 import { Tooltip } from '../ui/Tooltip.js'
+import { presentAgentActivity } from './agent-activity-presentation.js'
 import { CliAgentAvatar } from './CliAgentAvatar.js'
 import { presentWorkerStatus, type WorkerStatusKind } from './worker-status.js'
 
@@ -45,6 +46,7 @@ export const WorkerCard = ({
 }: WorkerCardProps) => {
   const { t } = useI18n()
   const status = presentWorkerStatus(worker)
+  const activity = presentAgentActivity(t, worker)
 
   const handleAction =
     (kind: WorkerCardActionKind): ((event: ReactMouseEvent<HTMLButtonElement>) => void) =>
@@ -92,6 +94,17 @@ export const WorkerCard = ({
           <span className={status.dotClass} aria-hidden />
           {t(statusKey(status.kind))}
         </span>
+        {worker.activityState ? (
+          <Tooltip label={activity.tooltip}>
+            <span
+              className={`pill ${activity.pillTone} worker-card__activity`}
+              data-testid={`worker-card-activity-${worker.id}`}
+              title={activity.tooltip}
+            >
+              {activity.label}
+            </span>
+          </Tooltip>
+        ) : null}
       </button>
 
       {onAction ? (

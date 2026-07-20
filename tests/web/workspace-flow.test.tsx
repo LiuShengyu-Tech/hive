@@ -95,14 +95,15 @@ describe('workspace flow with real server', () => {
       { timeout: 10_000 }
     )
 
-    // Console is the default landing view; the orchestrator/worker terminal
-    // layout lives behind the "Diagnostic terminal" entry point.
-    fireEvent.click(screen.getByTestId('console-open-diagnostics'))
+    // Console is the default center view; the Orchestrator PTY lives behind
+    // the CMD button, opened in a popup modal.
+    fireEvent.click(screen.getByTestId('console-open-terminal'))
 
     // Workspace name + path live in the sidebar (workspace row); the canvas
-    // sub-header was removed in M6-A polish. Assert the orchestrator slot
-    // mounted as the canonical "workspace canvas is loaded" signal.
-    expect(screen.getByTestId('orchestrator-terminal-slot')).toBeInTheDocument()
+    // sub-header was removed in M6-A polish. Assert the orchestrator modal's
+    // terminal slot mounted as the canonical "workspace canvas is loaded" signal.
+    // findByTestId (not getByTestId): the modal is lazy-loaded.
+    expect(await screen.findByTestId('orchestrator-modal-terminal-slot')).toBeInTheDocument()
     // After autostart the pane should land in the running state — PTY slot
     // mounted, idle/failed bodies absent. Stop/Restart actions are no longer
     // surfaced inline (M6-B palette will own them); the only running-state
@@ -162,8 +163,8 @@ describe('workspace flow with real server', () => {
       ).toHaveAttribute('aria-current', 'true')
     })
 
-    fireEvent.click(screen.getByTestId('console-open-diagnostics'))
-    expect(screen.getByTestId('orchestrator-start')).toHaveTextContent('Start Orchestrator')
+    fireEvent.click(screen.getByTestId('console-open-terminal'))
+    expect(await screen.findByTestId('orchestrator-start')).toHaveTextContent('Start Orchestrator')
     expect(screen.queryByText('Orchestrator is offline')).toBeNull()
     expect(document.querySelector('[data-pty-slot="orchestrator"]')).toBeNull()
     expect(serverContext.store.listTerminalRuns(existing.id)).toEqual([])

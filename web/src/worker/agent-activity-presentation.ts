@@ -12,22 +12,22 @@ export const activityPillTone: Record<AgentActivityState, string> = {
 }
 
 const activityLabelKey: Record<AgentActivityState, TranslationKey> = {
-  active: 'console.activityState.active',
-  waiting: 'console.activityState.waiting',
-  quiet: 'console.activityState.quiet',
-  possibly_stalled: 'console.activityState.possiblyStalled',
-  offline: 'console.activityState.offline',
+  active: 'worker.activityState.active',
+  waiting: 'worker.activityState.waiting',
+  quiet: 'worker.activityState.quiet',
+  possibly_stalled: 'worker.activityState.possiblyStalled',
+  offline: 'worker.activityState.offline',
 }
 
 const activityReasonKey: Record<AgentActivityReasonCode, TranslationKey> = {
-  pty_not_running: 'console.activityReason.ptyNotRunning',
-  no_pending_task: 'console.activityReason.noPendingTask',
-  recent_output: 'console.activityReason.recentOutput',
-  recent_status_report: 'console.activityReason.recentStatusReport',
-  recent_stdin_write: 'console.activityReason.recentStdinWrite',
-  recent_run_start: 'console.activityReason.recentRunStart',
-  quiet_since_last_activity: 'console.activityReason.quietSinceLastActivity',
-  possibly_stalled_since_last_activity: 'console.activityReason.possiblyStalledSinceLastActivity',
+  pty_not_running: 'worker.activityReason.ptyNotRunning',
+  no_pending_task: 'worker.activityReason.noPendingTask',
+  recent_output: 'worker.activityReason.recentOutput',
+  recent_status_report: 'worker.activityReason.recentStatusReport',
+  recent_stdin_write: 'worker.activityReason.recentStdinWrite',
+  recent_run_start: 'worker.activityReason.recentRunStart',
+  quiet_since_last_activity: 'worker.activityReason.quietSinceLastActivity',
+  possibly_stalled_since_last_activity: 'worker.activityReason.possiblyStalledSinceLastActivity',
 }
 
 /**
@@ -37,14 +37,14 @@ const activityReasonKey: Record<AgentActivityReasonCode, TranslationKey> = {
 export const formatRelativeActivityTime = (t: Translate, atMs: number, nowMs: number): string => {
   const diffMs = Math.max(0, nowMs - atMs)
   const diffSec = Math.floor(diffMs / 1000)
-  if (diffSec < 10) return t('console.activityRelative.justNow')
-  if (diffSec < 60) return t('console.activityRelative.secondsAgo', { n: diffSec })
+  if (diffSec < 10) return t('worker.activityRelative.justNow')
+  if (diffSec < 60) return t('worker.activityRelative.secondsAgo', { n: diffSec })
   const diffMin = Math.floor(diffSec / 60)
-  if (diffMin < 60) return t('console.activityRelative.minutesAgo', { n: diffMin })
+  if (diffMin < 60) return t('worker.activityRelative.minutesAgo', { n: diffMin })
   const diffHour = Math.floor(diffMin / 60)
-  if (diffHour < 24) return t('console.activityRelative.hoursAgo', { n: diffHour })
+  if (diffHour < 24) return t('worker.activityRelative.hoursAgo', { n: diffHour })
   const diffDay = Math.floor(diffHour / 24)
-  return t('console.activityRelative.daysAgo', { n: diffDay })
+  return t('worker.activityRelative.daysAgo', { n: diffDay })
 }
 
 export interface AgentActivityPresentation {
